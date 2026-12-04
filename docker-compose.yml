@@ -1,0 +1,12 @@
+services:
+  docket:
+    build: .
+    ports: ["8000:8000"]
+    volumes: ["docket-data:/data"]
+    environment:
+      PRODUCT_LIVE: "${PRODUCT_LIVE:-0}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      QBO_CLIENT_ID: "${QBO_CLIENT_ID:-}"
+      QBO_REALM_ID: "${QBO_REALM_ID:-}"
+volumes:
+  docket-data:

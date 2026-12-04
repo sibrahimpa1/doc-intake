@@ -292,10 +292,10 @@ function settings() {
 }
 
 /* ---------- shell ---------- */
-const TABS = [["queue", "Desk"], ["ledger", "Ledger"], ["vendors", "Vendors"], ["pos", "Purchase orders"], ["accuracy", "Accuracy"], ["audit", "Audit trail"], ["settings", "Policy"]];
+const TABS = [["queue", "Desk"], ["ledger", "Ledger"], ["vendors", "Vendors"], ["pos", "POs"], ["accuracy", "Accuracy"], ["library", "Contracts & forms"], ["audit", "Audit"], ["settings", "Policy"], ["admin", "Operations"]];
 function topbar(v) {
   const n = items().filter(x => x.status === "exception" || x.status === "needs_approval").length;
-  $("#top").innerHTML = `<div class="brand">Docket<small>Accounts payable · Alder &amp; Finch</small></div><nav class="tabs">${TABS.map(([k, l]) => `<a href="#${k}" class="${(v === k || (v === "doc" && k === "queue")) ? "on" : ""}">${l}${k === "queue" && n ? `<b>${n}</b>` : ""}</a>`).join("")}</nav><div class="who"><label for="user" class="mute">Working as</label><select id="user">${Object.entries(M.users).map(([k, u]) => `<option value="${k}" ${k === S.user ? "selected" : ""}>${esc(u.name)}, ${esc(u.role)}</option>`).join("")}</select><button class="iconbtn" data-theme title="Light or dark">◐</button><button class="iconbtn" data-help title="Keyboard shortcuts">?</button></div>`;
+  $("#top").innerHTML = `<div class="brand">Docket<small>Document processing · Alder &amp; Finch</small></div><nav class="tabs">${TABS.map(([k, l]) => `<a href="#${k}" class="${(v === k || (v === "doc" && k === "queue")) ? "on" : ""}">${l}${k === "queue" && n ? `<b>${n}</b>` : ""}</a>`).join("")}</nav><div class="who"><label for="user" class="mute">Working as</label><select id="user">${Object.entries(M.users).map(([k, u]) => `<option value="${k}" ${k === S.user ? "selected" : ""}>${esc(u.name)}, ${esc(u.role)}</option>`).join("")}</select><button class="iconbtn" data-theme title="Light or dark">◐</button><button class="iconbtn" data-help title="Keyboard shortcuts">?</button></div>`;
 }
 let lastHash = "";
 function render() {
@@ -303,10 +303,10 @@ function render() {
   if (v === "queue" && arg && FILTERS[arg]) filter = arg;
   const keep = {}; if (lastHash === location.hash) for (const s of [".list", ".stage", ".sheetbody", ".scroll"]) { const el = $(s); if (el) keep[s] = el.scrollTop; }
   topbar(v);
-  $("#main").innerHTML = v === "doc" ? desk(arg) : ({ ledger, vendors, pos, accuracy, audit, settings }[v] || desk)(v === "queue" ? undefined : arg);
+  $("#main").innerHTML = v === "doc" ? desk(arg) : ({ ledger, vendors, pos, accuracy, audit, settings, library, admin }[v] || desk)(v === "queue" ? undefined : arg);
   for (const s in keep) { const el = $(s); if (el) el.scrollTop = keep[s]; }
   lastHash = location.hash;
-  document.title = v === "doc" ? `${arg} · Docket` : "Docket: AP intake";
+  document.title = v === "doc" ? `${arg} · Docket` : "Docket: AI document processing";
 }
 const curId = () => { const r = $(".row.on"); return r ? r.getAttribute("href").slice(5) : null; };
 

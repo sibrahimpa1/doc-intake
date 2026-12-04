@@ -44,8 +44,11 @@ def main(argv=None) -> int:
     Path("out").mkdir(exist_ok=True)
     Path("out/score.json").write_text(json.dumps(s, indent=1))
     if a.site:
+        from .service import demo_run
         from .site import build
-        print("site:", build(q, s, Path(a.site)))
+        svc = demo_run()
+        print(f"service run: jobs {svc.jobs.counts()}, documents {svc.s.counts('documents')}, audit intact: {svc.audit.verify()['ok']}")
+        print("site:", build(q, s, Path(a.site), svc))
     return 0 if s["routed_right"] == s["documents"] and s["wrong_through"] == 0 else 1
 
 

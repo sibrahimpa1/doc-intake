@@ -1,6 +1,6 @@
-# Docket: accounts payable intake
+# Docket: AI document processing with a review queue and accounting sync
 
-Docket turns the invoices landing in an AP mailbox into bills your accounting system can trust. A model reads each PDF and quotes where it found every value. Code then checks the document against the page, the vendor file, purchase orders and receipts, and your policy. Clean bills flow straight through; anything doubtful lands on a review desk with the source page beside the fields, and nothing reaches QuickBooks or Xero without passing the checks or a person's approval.
+Docket reads the business documents that arrive by email, in Google Drive folders or by upload: invoices, credit notes, statements, receipts, purchase orders, contracts and W-9 tax forms. Code recognises each document's type from the page, a model extracts the fields and quotes where it found each value, and type-specific checks written in code decide what happens next. Clean invoices post to QuickBooks or Xero, contracts go to the register with their renewal deadlines, tax forms to the vendor file, and anything doubtful waits on a review desk with the source page beside the fields. It runs as a service: an API over a SQLite database, background jobs with retries and idempotency keys, roles, a hash-chained audit log and an adapter per integration.
 
 **Live demo: https://sibrahimpa1.github.io/doc-intake/**
 
@@ -19,6 +19,35 @@ The demo runs on a synthetic mailbox with recorded model output, so it needs no 
 | Three-way match | Missing, unknown, closed or wrong-vendor POs, price above tolerance, billed more than received |
 | Dates and currency | Closed periods, future dates, due before issued, terms that differ, wrong currency |
 | Not a bill | Statements, order confirmations and receipts are filed instead of paid |
+
+## Document types
+
+| Type | Recognised by | Checked for | Goes to |
+|---|---|---|---|
+| Invoice, credit note | the page text and the AP extraction | everything in the table above | QuickBooks or Xero, by approval limit |
+| Statement, order confirmation, card receipt | the same | not a bill | filed or expenses |
+| Purchase order | "purchase order", "requested by", "ship to" | lines that don't add up, unknown vendor, above the self-approval limit | PO register |
+| Contract | "agreement", "term", "governing law", "liability" | unsigned, renewal deadline soon or missed, liability cap below policy, governing law | contract register and renewal calendar |
+| W-9 tax form | "Form W-9", "taxpayer identification" | TIN format, a look-alike of a known vendor, TIN that differs from the vendor file, unsigned | vendor file, onboarding for new vendors |
+
+Each type is one entry in `docintake/doctypes.py` with its signals, fields, checks and route. A document with no clear type goes to a person instead of being guessed.
+
+## The service
+
+```
+Gmail · Google Drive · upload ──▶ intake.poll ──▶ document.process ──▶ review desk ──▶ ledger.post ──▶ Slack
+                                   (job)            (job: extract,        (people)       (job, keyed      (job)
+                                                     classify, check)                     by document)
+```
+
+- **Jobs.** Every step is a job with an idempotency key, so a webhook that fires twice or a retry never posts a bill twice. Failures retry with exponential backoff; work that can't succeed (posting a statement, say) is parked as dead for a person to retry or drop.
+- **Storage.** SQLite with a schema that runs on Postgres; documents keep a version, so two people saving at once get a conflict instead of a silent overwrite.
+- **Audit log.** Append-only and hash-chained: editing any past entry breaks the chain from that point, and the admin view shows the check.
+- **Roles.** AP clerk, AP manager, Controller and Auditor, enforced on every API call.
+- **Integrations.** Gmail, Google Drive, QuickBooks Online, Xero, Slack and Claude each sit behind an adapter. The demo uses mocks that record calls and can be told to fail; with the client's credentials and `PRODUCT_LIVE=1` the live client is used.
+- **Operations view.** Jobs, retries and dead work, integrations, the audit log, the roles matrix, settings and structured JSON logs.
+
+The demo's Operations page is a recorded run of this service: two intake polls, a QuickBooks outage that recovers on retry, approvals, a webhook sent twice, a refused posting and a settings change.
 
 ## How a document moves
 
@@ -46,7 +75,7 @@ Who can do what is enforced in code:
 - **Re-checks as you type.** The browser runs a port of the Python rules, and a test keeps the two identical on every document.
 - **Keyboard first.** `J`/`K` to move, `A` approve, `R` reject, `H` hold, `P` post, `/` search, `?` for help.
 - **Roles.** Switch between AP clerk, AP manager and Controller to see what each may do.
-- **Also in the app:** ledger with QuickBooks and Xero payloads, retry on outage and CSV export; vendor file; POs and receipts; accuracy; audit trail; editable policy.
+- **Also in the app:** ledger with QuickBooks and Xero payloads, retry on outage and CSV export; vendor file; POs and receipts; contracts and tax forms; accuracy; audit trail; editable policy; the Operations view.
 
 | Fixing a misread | Accuracy against hand-set truth |
 |---|---|
@@ -55,6 +84,8 @@ Who can do what is enforced in code:
 ## Run it
 
 ```bash
+docker compose up                  # the service on :8000 with a SQLite volume; try GET /api/health
+
 python -m docintake demo           # run the mailbox through the checks, print the scorecard, build site/
 python -m docintake doc D-1018     # one document: what was read and what the checks said
 pip install pytest fastapi httpx python-multipart pypdf && python -m pytest -q
@@ -78,7 +109,10 @@ To post for real, set `QBO_ACCESS_TOKEN` and `QBO_REALM_ID` and use `LiveLedger`
 | `docintake/extract.py` | PDF text layer with positions, Claude structured extraction |
 | `docintake/ledger.py` | QuickBooks and Xero payloads, idempotent posting with retries |
 | `docintake/evals.py` | Scores the pipeline against hand-set truth |
-| `docintake/api.py` | FastAPI service |
+| `docintake/doctypes.py` | Document types: signals, fields, checks and routes for POs, contracts and W-9s |
+| `docintake/service.py` | Intake, jobs, storage, audit and integrations wired together |
+| `docintake/platform/` | Store, jobs, audit log, roles, structured logs, adapters |
+| `docintake/api.py` | FastAPI: the review actions and the `/api` service routes |
 | `docintake/web/` | The review desk |
 | `data/make_corpus.py` | Generates the vendor file, POs and invoices as real PDFs |
 
