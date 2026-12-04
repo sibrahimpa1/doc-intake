@@ -80,6 +80,8 @@ Who can do what is enforced in code:
 | Fixing a misread | Accuracy against hand-set truth |
 |---|---|
 | ![Misread total](docs/screenshots/misread.png) | ![Accuracy](docs/screenshots/accuracy.png) |
+| **A contract, read and checked** | **Operations: jobs, retries, the parked post** |
+| ![Contract checks](docs/screenshots/contract.png) | ![Operations](docs/screenshots/operations.png) |
 
 ## Run it
 
