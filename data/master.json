@@ -621,6 +621,16 @@
    "EUR": 1.0842
   },
   "base_currency": "USD",
-  "ledger": "QuickBooks Online"
+  "ledger": "QuickBooks Online",
+  "contracts": {
+   "renewal_warn_days": 60,
+   "min_liability_cap_cents": 10000000,
+   "governing_law": [
+    "New York",
+    "New Jersey",
+    "Delaware"
+   ]
+  },
+  "po_self_approve_cents": 500000
  }
 }

@@ -1,0 +1,274 @@
+"""The running service: intake from email, Google Drive and uploads, processing as background jobs,
+the review queue persisted in SQLite, posting to QuickBooks or Xero with idempotency keys, and an
+audit log for every action. The AP rules live in workflow.py and checks.py; contracts, tax forms
+and purchase orders in doctypes.py. This module only wires them to storage, jobs and integrations.
+
+    intake.poll ──▶ document.process ──▶ (review by people) ──▶ ledger.post ──▶ notify
+"""
+from __future__ import annotations
+
+import json
+import logging
+from datetime import date
+from pathlib import Path
+
+from . import doctypes
+from .data import ROOT, ReplayExtractor, corpus, master
+from .ledger import qbo_bill, xero_invoice
+from .platform.adapters import Mock
+from .platform.audit import Audit
+from .platform.auth import Forbidden, Roles
+from .platform.jobs import Jobs, Permanent
+from .platform.store import Store
+from .workflow import Denied, Queue
+
+log = logging.getLogger("docintake")
+
+PERMISSIONS = {
+    "document.read": ["AP clerk", "AP manager", "Controller", "Auditor"],
+    "document.correct": ["AP clerk", "AP manager", "Controller"],
+    "document.override": ["AP manager", "Controller"],
+    "document.approve": ["AP manager", "Controller"],
+    "document.reject": ["AP clerk", "AP manager", "Controller"],
+    "document.post": ["AP manager", "Controller"],
+    "intake.run": ["AP clerk", "AP manager", "Controller"],
+    "jobs.manage": ["Controller"],
+    "settings.edit": ["Controller"],
+    "audit.read": ["AP manager", "Controller", "Auditor"],
+}
+
+DEFAULT_SETTINGS = {"ledger": "quickbooks", "auto_post": True, "notify_channel": "#ap-approvals", "retention_days": 2555,
+                    "intake_sources": ["email:ap@alderfinch.example", "email:vendors@alderfinch.example", "drive:/Legal/Inbox", "drive:/Vendors/Onboarding"]}
+
+
+def other_docs():
+    return json.loads((ROOT / "data" / "docs" / "other.json").read_text())
+
+
+class Mailbox(Mock):
+    """Email intake (Gmail or Microsoft 365 in production): returns new messages with attachments."""
+
+    def __init__(self, name, docs):
+        super().__init__(name)
+        self.docs, self.seen = docs, set()
+
+    def call(self, op, **kw):
+        super().call(op, **kw)
+        new = [d for d in self.docs if d["id"] not in self.seen]
+        self.seen |= {d["id"] for d in new}
+        return new
+
+
+class LedgerAdapter(Mock):
+    """QuickBooks Online or Xero. Idempotent on the document id, like the real APIs with a request id."""
+
+    def __init__(self, name):
+        super().__init__(name)
+        self.posted = {}
+
+    def call(self, op, **kw):
+        super().call(op, **kw)
+        key = kw["key"]
+        if key not in self.posted:
+            self.posted[key] = f"{'QBO' if 'quick' in self.name.lower() else 'XERO'}-{7100 + len(self.posted)}"
+        return {"ref": self.posted[key], "duplicate": len([c for c in self.calls if c.get("key") == key]) > 1}
+
+
+class Service:
+    def __init__(self, store=None, today=None, extractor=None):
+        self.m = master()
+        self.today = today or date.fromisoformat(self.m["policy"]["today"])
+        self.s = store or Store()
+        self.audit = Audit(self.s)
+        self.jobs = Jobs(self.s, self.audit, base_delay=60)
+        users = {k: {"name": u["name"], "role": u["role"]} for k, u in self.m["users"].items()}
+        users["ivy"] = {"name": "Ivy Chen", "role": "Auditor"}
+        self.roles = Roles(users, PERMISSIONS)
+        ap = [d for d in corpus()]
+        other = other_docs()
+        self.adapters = {
+            "gmail": Mailbox("Gmail (ap@ and vendors@)", ap + [d for d in other if d["source"].startswith("email")]),
+            "drive": Mailbox("Google Drive (Legal, Vendors)", [d for d in other if d["source"].startswith("drive")]),
+            "upload": Mailbox("Uploads (web and API)", [d for d in other if d["source"] == "upload"]),
+            "quickbooks": LedgerAdapter("QuickBooks Online"),
+            "xero": LedgerAdapter("Xero"),
+            "slack": Mock("Slack notifications"),
+            "claude": Mock("Claude extraction (replayed)"),
+        }
+        self.queue = Queue(self.m, extractor or ReplayExtractor(), None)
+        self.other = {}
+        for k, v in DEFAULT_SETTINGS.items():
+            if self.s.setting(k) is None:
+                self.s.set_setting(k, v)
+        self._handlers()
+
+    # ---------- jobs ----------
+    def _handlers(self):
+        j = self.jobs
+
+        @j.handler("intake.poll")
+        def poll(p, job):
+            got = self.adapters[p["source"]].call("list_new")
+            for d in got:
+                self.jobs.enqueue("document.process", {"id": d["id"], "source": p["source"]}, key=f"process:{d['id']}")
+            return {"new": [d["id"] for d in got]}
+
+        @j.handler("document.process")
+        def process(p, job):
+            d = self._doc(p["id"])
+            if d is None:
+                raise Permanent(f"{p['id']} is not in the mailbox any more")
+            self.adapters["claude"].call("extract", doc=p["id"])
+            if "text" in d:  # contracts, tax forms, purchase orders
+                r = doctypes.run(d, self.m, self.today)
+                self.other[d["id"]] = {"doc": d, **r, "log": []}
+                self._save_other(d["id"])
+                self.audit.record("system", "document.classified", d["id"], {"type": r["type"], "status": r["status"]})
+                if r["status"] in ("exception", "needs_review"):
+                    self.jobs.enqueue("notify", {"id": d["id"], "why": r["status"]}, key=f"notify:{d['id']}:{r['status']}")
+                return {"type": r["type"], "status": r["status"]}
+            item = self.queue.ingest(d)
+            self._save(item)
+            self.audit.record("system", "document.checked", item.id, {"type": item.ex.get("doc_type", "invoice"), "status": item.status})
+            if item.status == "approved" and self.s.setting("auto_post"):
+                self._enqueue_post(item.id)
+            elif item.status in ("exception", "needs_approval"):
+                self.jobs.enqueue("notify", {"id": item.id, "why": item.status}, key=f"notify:{item.id}:{item.status}")
+            return {"type": item.ex.get("doc_type", "invoice"), "status": item.status}
+
+        @j.handler("ledger.post")
+        def post(p, job):
+            item = self.queue.items[p["id"]]
+            if item.status != "approved":
+                raise Permanent(f"{item.id} is {item.status}, not approved")
+            name = self.s.setting("ledger")
+            payload = qbo_bill(item, self.m) if name == "quickbooks" else xero_invoice(item, self.m)
+            res = self.adapters[name].call("create_bill", key=f"bill:{item.id}", payload=payload)
+            item.posted_ref, item.status = res["ref"], "posted"
+            item.record(p.get("by", "system"), "posted", f"{name} {res['ref']}")
+            self._save(item)
+            self.audit.record(p.get("by", "system"), "ledger.posted", item.id, {"ledger": name, "ref": res["ref"]})
+            return res
+
+        @j.handler("notify")
+        def notify(p, job):
+            return self.adapters["slack"].call("post_message", channel=self.s.setting("notify_channel"), text=f"{p['id']}: {p['why'].replace('_', ' ')}")
+
+    def _enqueue_post(self, doc_id, by="system"):
+        return self.jobs.enqueue("ledger.post", {"id": doc_id, "by": by}, key=f"post:{doc_id}")
+
+    def _doc(self, doc_id):
+        for d in corpus() + other_docs():
+            if d["id"] == doc_id:
+                return d
+        return None
+
+    def _save(self, item):
+        f = item.ex["fields"]
+        self.s.put("documents", item.id, {"id": item.id, "type": item.ex.get("doc_type", "invoice"), "family": "Accounts payable", "vendor": f["vendor_name"]["value"],
+                                         "total": f["total"]["value"], "currency": f["currency"]["value"], "checks": [c["id"] for c in item.checks],
+                                         "approver": item.approver, "posted_ref": item.posted_ref, "log": item.log}, status=item.status)
+
+    def _save_other(self, doc_id):
+        o = self.other[doc_id]
+        self.s.put("documents", doc_id, {"id": doc_id, "type": o["type"], "family": doctypes.TYPES[o["type"]]["family"] if o["type"] else None,
+                                        "title": o["doc"]["title"], "checks": [c["id"] for c in o["checks"]], "route": o["route"]}, status=o["status"])
+
+    # ---------- what people do ----------
+    def act(self, who, action, doc_id, *args):
+        """Every person's action goes through here: permission, the rule in workflow.py, storage, audit."""
+        perm = {"correct": "document.correct", "correct_line": "document.correct", "override": "document.override", "approve": "document.approve",
+                "reject": "document.reject", "hold": "document.correct", "release": "document.correct"}[action]
+        u = self.roles.require(who, perm)
+        item = getattr(self.queue, action)(doc_id, who, *args)
+        self._save(item)
+        self.audit.record(who, f"document.{action}", doc_id, {"args": [str(a) for a in args], "status": item.status}, role=u["role"])
+        if item.status == "approved" and action == "approve":
+            self._enqueue_post(doc_id, who)
+        return item
+
+    def file_other(self, who, doc_id, decision, note=""):
+        u = self.roles.require(who, "document.approve")
+        o = self.other[doc_id]
+        if decision not in ("filed", "rejected"):
+            raise Denied("Decide filed or rejected.")
+        if decision == "filed" and any(c["level"] == "error" for c in o["checks"]):
+            raise Denied("Fix or reject it: an error check is still open.")
+        o["status"] = decision
+        self._save_other(doc_id)
+        self.audit.record(who, f"document.{decision}", doc_id, {"note": note}, role=u["role"])
+        return o
+
+    def run_intake(self, who="system"):
+        if who != "system":
+            self.roles.require(who, "intake.run")
+        for src in ("gmail", "drive", "upload"):
+            self.jobs.enqueue("intake.poll", {"source": src})
+        return self.jobs.run_due()
+
+    def update_setting(self, who, key, value):
+        u = self.roles.require(who, "settings.edit")
+        if key not in DEFAULT_SETTINGS:
+            raise Denied(f"No setting called {key}.")
+        if key == "ledger" and value not in ("quickbooks", "xero"):
+            raise Denied("Pick quickbooks or xero.")
+        old = self.s.setting(key)
+        self.s.set_setting(key, value)
+        self.audit.record(who, "settings.changed", key, {"from": old, "to": value}, role=u["role"])
+
+    def integrations(self):
+        out = []
+        env = {"gmail": ["GMAIL_CLIENT_ID", "GMAIL_REFRESH_TOKEN"], "drive": ["GOOGLE_SERVICE_ACCOUNT_JSON"], "upload": [], "quickbooks": ["QBO_CLIENT_ID", "QBO_REALM_ID", "QBO_REFRESH_TOKEN"],
+               "xero": ["XERO_CLIENT_ID", "XERO_TENANT_ID", "XERO_REFRESH_TOKEN"], "slack": ["SLACK_BOT_TOKEN"], "claude": ["ANTHROPIC_API_KEY"]}
+        for k, a in self.adapters.items():
+            out.append(dict(a.status(), key=k, needs=env[k]))
+        return out
+
+    def snapshot(self):
+        """Everything the admin view shows."""
+        return {"jobs": self.jobs.list(limit=400), "job_counts": self.jobs.counts(), "audit": self.audit.entries(limit=400), "audit_ok": self.audit.verify(),
+                "integrations": self.integrations(), "roles": self.roles.matrix(), "users": self.roles.users,
+                "settings": {k: self.s.setting(k) for k in DEFAULT_SETTINGS}, "documents": self.s.counts("documents"),
+                "types": {t: {k: v for k, v in spec.items()} | {"fields": doctypes.fields_of(t)} for t, spec in doctypes.TYPES.items()},
+                "other": [{"id": k, "title": o["doc"]["title"], "source": o["doc"]["source"], "sender": o["doc"]["sender"], "received_at": o["doc"]["received_at"],
+                           "text": o["doc"]["text"], "fields": o["doc"]["fields"], "type": o["type"], "scores": o["classified"]["scores"],
+                           "checks": o["checks"], "status": o["status"], "route": o["route"], "want": o["doc"]["want"]} for k, o in self.other.items()]}
+
+
+def demo_run(path=":memory:"):
+    """A morning in the life of the service, used by the offline demo, the tests and the live page:
+    two intake polls, a QuickBooks outage that retries and recovers, people's decisions, a webhook
+    sent twice, a bad posting that is parked as dead, and a settings change."""
+    from .platform import logs
+    logs.setup()
+    clock = [1763625600.0]  # 2026-11-20 08:00 UTC
+    svc = Service(Store(path, clock=lambda: clock[0]))
+    tick = lambda s: clock.__setitem__(0, clock[0] + s)  # noqa: E731
+    svc.adapters["quickbooks"].fail_next(2, ConnectionError("QuickBooks 503: service unavailable"))
+    svc.run_intake("maya")
+    for _ in range(4):
+        tick(130)
+        svc.jobs.run_due()
+    # people's work
+    steps = [("tom", "approve", "D-1008"), ("tom", "approve", "D-1009"), ("dana", "approve", "D-1010"),
+             ("tom", "override", "D-1025", "tax_rate", "Vendor confirmed the new county rate by email", None), ("dana", "approve", "D-1025")]
+    for st in steps:
+        try:
+            svc.act(*st[:3], *st[3:])
+        except (Denied, Forbidden, KeyError) as e:
+            log.info("demo step refused", extra={"ctx": {"step": st[:3], "why": str(e)}})
+        tick(40)
+    try:
+        svc.act("maya", "approve", "D-1011")
+    except Forbidden as e:
+        svc.audit.record("maya", "denied", "D-1011", {"why": str(e)}, role="AP clerk")
+    # a duplicate webhook for the same document does nothing
+    svc.jobs.enqueue("document.process", {"id": "D-1001", "source": "gmail"}, key="process:D-1001")
+    # a posting the ledger refuses for good
+    svc.jobs.enqueue("ledger.post", {"id": "D-1013", "by": "system"}, key="post:D-1013")
+    svc.file_other("dana", "C-203", "filed", "Lease addendum, both signed")
+    svc.update_setting("dana", "notify_channel", "#finance-approvals")
+    for _ in range(3):
+        tick(200)
+        svc.jobs.run_due()
+    return svc

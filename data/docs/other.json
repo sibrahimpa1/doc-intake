@@ -1,0 +1,411 @@
+[
+ {
+  "id": "C-201",
+  "title": "Meridian managed IT services agreement",
+  "source": "drive:/Legal/Inbox",
+  "sender": "legal@meridian-it.example",
+  "received_at": "2026-11-03T10:12",
+  "text": "MASTER SERVICES AGREEMENT\nThis Agreement is made between Alder & Finch Provisions and Meridian IT Services.\nTerm: 24 months from the Effective Date of 2025-02-01. The term renews automatically for successive 12 month periods unless either party gives 30 days written notice.\nLimitation of liability: each party's liability is capped at the fees paid in the prior 12 months, not to exceed $250,000.\nGoverning law: this Agreement is governed by the laws of New York.\nSigned: Dana Reyes, Controller / R. Patel, Meridian IT Services",
+  "fields": {
+   "title": {
+    "value": "Master Services Agreement",
+    "evidence": "Master Services Agreement",
+    "confidence": 0.97
+   },
+   "counterparty": {
+    "value": "Meridian IT Services",
+    "evidence": "Meridian IT Services",
+    "confidence": 0.97
+   },
+   "effective_date": {
+    "value": "2025-02-01",
+    "evidence": "2025-02-01",
+    "confidence": 0.97
+   },
+   "term_months": {
+    "value": 24,
+    "evidence": "24",
+    "confidence": 0.97
+   },
+   "auto_renew": {
+    "value": true,
+    "evidence": "True",
+    "confidence": 0.97
+   },
+   "notice_days": {
+    "value": 30,
+    "evidence": "30",
+    "confidence": 0.97
+   },
+   "liability_cap": {
+    "value": 25000000,
+    "evidence": "25000000",
+    "confidence": 0.97
+   },
+   "governing_law": {
+    "value": "New York",
+    "evidence": "New York",
+    "confidence": 0.97
+   },
+   "signed": {
+    "value": true,
+    "evidence": "True",
+    "confidence": 0.97
+   }
+  },
+  "expect": [
+   "renewal_soon"
+  ],
+  "want": "needs_review"
+ },
+ {
+  "id": "C-202",
+  "title": "Fennel & Sage marketing retainer, unsigned",
+  "source": "email:contracts@alderfinch.example",
+  "sender": "hello@fennelsage.example",
+  "received_at": "2026-11-07T15:40",
+  "text": "MARKETING SERVICES AGREEMENT\nBetween Alder & Finch Provisions and Fennel & Sage Marketing.\nTerm: 12 months from the Effective Date of 2026-12-01. No automatic renewal.\nLimitation of liability: liability is capped at $25,000 in aggregate.\nGoverning law: the laws of California.\nSignature page: Alder & Finch ____________ / Fennel & Sage ____________",
+  "fields": {
+   "title": {
+    "value": "Marketing Services Agreement",
+    "evidence": "Marketing Services Agreement",
+    "confidence": 0.97
+   },
+   "counterparty": {
+    "value": "Fennel & Sage Marketing",
+    "evidence": "Fennel & Sage Marketing",
+    "confidence": 0.97
+   },
+   "effective_date": {
+    "value": "2026-12-01",
+    "evidence": "2026-12-01",
+    "confidence": 0.97
+   },
+   "term_months": {
+    "value": 12,
+    "evidence": "12",
+    "confidence": 0.97
+   },
+   "auto_renew": {
+    "value": false,
+    "evidence": "False",
+    "confidence": 0.97
+   },
+   "notice_days": {
+    "value": 0,
+    "evidence": "0",
+    "confidence": 0.97
+   },
+   "liability_cap": {
+    "value": 2500000,
+    "evidence": "2500000",
+    "confidence": 0.97
+   },
+   "governing_law": {
+    "value": "California",
+    "evidence": "California",
+    "confidence": 0.97
+   },
+   "signed": {
+    "value": false,
+    "evidence": "False",
+    "confidence": 0.97
+   }
+  },
+  "expect": [
+   "unsigned",
+   "liability_cap_low",
+   "governing_law"
+  ],
+  "want": "exception"
+ },
+ {
+  "id": "C-203",
+  "title": "Lakeside lease addendum",
+  "source": "drive:/Legal/Inbox",
+  "sender": "leasing@lakeside.example",
+  "received_at": "2026-11-12T09:05",
+  "text": "LEASE ADDENDUM AGREEMENT\nBetween Lakeside Property Management and Alder & Finch Provisions.\nTerm: 36 months from the Effective Date of 2024-12-01, renewing automatically for 12 months unless 90 days notice is given.\nLimitation of liability: capped at $1,000,000.\nGoverning law: New Jersey.\nSigned by both parties.",
+  "fields": {
+   "title": {
+    "value": "Lease Addendum",
+    "evidence": "Lease Addendum",
+    "confidence": 0.97
+   },
+   "counterparty": {
+    "value": "Lakeside Property Management",
+    "evidence": "Lakeside Property Management",
+    "confidence": 0.97
+   },
+   "effective_date": {
+    "value": "2024-12-01",
+    "evidence": "2024-12-01",
+    "confidence": 0.97
+   },
+   "term_months": {
+    "value": 36,
+    "evidence": "36",
+    "confidence": 0.97
+   },
+   "auto_renew": {
+    "value": true,
+    "evidence": "True",
+    "confidence": 0.97
+   },
+   "notice_days": {
+    "value": 90,
+    "evidence": "90",
+    "confidence": 0.97
+   },
+   "liability_cap": {
+    "value": 100000000,
+    "evidence": "100000000",
+    "confidence": 0.97
+   },
+   "governing_law": {
+    "value": "New Jersey",
+    "evidence": "New Jersey",
+    "confidence": 0.97
+   },
+   "signed": {
+    "value": true,
+    "evidence": "True",
+    "confidence": 0.97
+   }
+  },
+  "expect": [],
+  "want": "filed"
+ },
+ {
+  "id": "W-301",
+  "title": "W-9, Old Mill Flour",
+  "source": "email:vendors@alderfinch.example",
+  "sender": "office@oldmillflour.example",
+  "received_at": "2026-11-05T11:20",
+  "text": "Form W-9 Request for Taxpayer Identification Number and Certification\nName: Old Mill Flour\nFederal tax classification: C Corporation\nTaxpayer Identification Number: EIN on file\nCertification signed 2026-11-04",
+  "fields": {
+   "legal_name": {
+    "value": "Old Mill Flour",
+    "evidence": "Old Mill Flour",
+    "confidence": 0.97
+   },
+   "entity_type": {
+    "value": "C Corporation",
+    "evidence": "C Corporation",
+    "confidence": 0.97
+   },
+   "tin": {
+    "value": null,
+    "evidence": null,
+    "confidence": 0.97
+   },
+   "address": {
+    "value": "14 Grain St, Lancaster, PA",
+    "evidence": "14 Grain St, Lancaster, PA",
+    "confidence": 0.97
+   },
+   "signature_date": {
+    "value": "2026-11-04",
+    "evidence": "2026-11-04",
+    "confidence": 0.97
+   }
+  },
+  "expect": [
+   "tin_format"
+  ],
+  "want": "exception"
+ },
+ {
+  "id": "W-302",
+  "title": "W-9, look-alike of Cascade Packaging",
+  "source": "email:vendors@alderfinch.example",
+  "sender": "ar@cascade-packagng.example",
+  "received_at": "2026-11-09T08:02",
+  "text": "Form W-9 Request for Taxpayer Identification Number and Certification\nName: Cascade Packagng Supply\nFederal tax classification: LLC\nTaxpayer Identification Number: 93-1180042\nCertification signed 2026-11-08",
+  "fields": {
+   "legal_name": {
+    "value": "Cascade Packagng Supply",
+    "evidence": "Cascade Packagng Supply",
+    "confidence": 0.97
+   },
+   "entity_type": {
+    "value": "LLC",
+    "evidence": "LLC",
+    "confidence": 0.97
+   },
+   "tin": {
+    "value": "93-1180042",
+    "evidence": "93-1180042",
+    "confidence": 0.97
+   },
+   "address": {
+    "value": "PO Box 77, Reno, NV",
+    "evidence": "PO Box 77, Reno, NV",
+    "confidence": 0.97
+   },
+   "signature_date": {
+    "value": "2026-11-08",
+    "evidence": "2026-11-08",
+    "confidence": 0.97
+   }
+  },
+  "expect": [
+   "vendor_lookalike"
+  ],
+  "want": "exception"
+ },
+ {
+  "id": "W-303",
+  "title": "W-9, new vendor Harbor Signs",
+  "source": "drive:/Vendors/Onboarding",
+  "sender": "billing@harborsigns.example",
+  "received_at": "2026-11-14T13:31",
+  "text": "Form W-9 Request for Taxpayer Identification Number and Certification\nName: Harbor Signs & Print LLC\nFederal tax classification: LLC\nTaxpayer Identification Number: 46-3021877\nCertification signed 2026-11-13",
+  "fields": {
+   "legal_name": {
+    "value": "Harbor Signs & Print LLC",
+    "evidence": "Harbor Signs & Print LLC",
+    "confidence": 0.97
+   },
+   "entity_type": {
+    "value": "LLC",
+    "evidence": "LLC",
+    "confidence": 0.97
+   },
+   "tin": {
+    "value": "46-3021877",
+    "evidence": "46-3021877",
+    "confidence": 0.97
+   },
+   "address": {
+    "value": "5 Dock Ln, Hoboken, NJ",
+    "evidence": "5 Dock Ln, Hoboken, NJ",
+    "confidence": 0.97
+   },
+   "signature_date": {
+    "value": "2026-11-13",
+    "evidence": "2026-11-13",
+    "confidence": 0.97
+   }
+  },
+  "expect": [
+   "new_vendor"
+  ],
+  "want": "filed"
+ },
+ {
+  "id": "P-401",
+  "title": "PO for packaging, over self-approval",
+  "source": "upload",
+  "sender": "maya",
+  "received_at": "2026-11-15T16:44",
+  "text": "PURCHASE ORDER PO-5150\nVendor: Cascade Packaging Supply\nRequested by: Maya Lindgren\nShip to: Alder & Finch, 210 Front St\nPurchase order lines: 12oz bags x 40000 at $0.14; Kraft boxes x 2000 at $0.65",
+  "fields": {
+   "po_number": {
+    "value": "PO-5150",
+    "evidence": "PO-5150",
+    "confidence": 0.97
+   },
+   "vendor_name": {
+    "value": "Cascade Packaging Supply",
+    "evidence": "Cascade Packaging Supply",
+    "confidence": 0.97
+   },
+   "requested_by": {
+    "value": "Maya Lindgren",
+    "evidence": "Maya Lindgren",
+    "confidence": 0.97
+   },
+   "order_date": {
+    "value": "2026-11-15",
+    "evidence": "2026-11-15",
+    "confidence": 0.97
+   },
+   "currency": {
+    "value": "USD",
+    "evidence": "USD",
+    "confidence": 0.97
+   },
+   "lines": {
+    "value": [
+     {
+      "desc": "12oz bags",
+      "qty": 40000,
+      "unit_price": 14
+     },
+     {
+      "desc": "Kraft boxes",
+      "qty": 2000,
+      "unit_price": 65
+     }
+    ],
+    "evidence": "[{'desc': '12oz bags', 'qty': 40000, 'unit_price': 14}, {'desc': 'Kraft boxes', 'qty': 2000, 'unit_price': 65}]",
+    "confidence": 0.97
+   },
+   "total": {
+    "value": 690000,
+    "evidence": "690000",
+    "confidence": 0.97
+   }
+  },
+  "expect": [
+   "needs_approval"
+  ],
+  "want": "needs_review"
+ },
+ {
+  "id": "P-402",
+  "title": "PO for flour, lines don't add up",
+  "source": "upload",
+  "sender": "maya",
+  "received_at": "2026-11-18T10:10",
+  "text": "PURCHASE ORDER PO-5151\nVendor: Old Mill Flour\nRequested by: Maya Lindgren\nShip to: Alder & Finch, 210 Front St\nPurchase order lines: Bread flour 25kg x 30 at $31.00",
+  "fields": {
+   "po_number": {
+    "value": "PO-5151",
+    "evidence": "PO-5151",
+    "confidence": 0.97
+   },
+   "vendor_name": {
+    "value": "Old Mill Flour",
+    "evidence": "Old Mill Flour",
+    "confidence": 0.97
+   },
+   "requested_by": {
+    "value": "Maya Lindgren",
+    "evidence": "Maya Lindgren",
+    "confidence": 0.97
+   },
+   "order_date": {
+    "value": "2026-11-18",
+    "evidence": "2026-11-18",
+    "confidence": 0.97
+   },
+   "currency": {
+    "value": "USD",
+    "evidence": "USD",
+    "confidence": 0.97
+   },
+   "lines": {
+    "value": [
+     {
+      "desc": "Bread flour 25kg",
+      "qty": 30,
+      "unit_price": 3100
+     }
+    ],
+    "evidence": "[{'desc': 'Bread flour 25kg', 'qty': 30, 'unit_price': 3100}]",
+    "confidence": 0.97
+   },
+   "total": {
+    "value": 99000,
+    "evidence": "99000",
+    "confidence": 0.97
+   }
+  },
+  "expect": [
+   "math"
+  ],
+  "want": "exception"
+ }
+]

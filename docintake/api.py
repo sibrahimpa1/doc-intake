@@ -110,3 +110,125 @@ def demo_app():
 
 
 app = (_live() if os.environ.get("DOCINTAKE_LIVE") == "1" else demo_app()) if FastAPI else None
+
+
+# ---------- the full service: intake, jobs, audit, integrations, settings ----------
+
+def service_app(svc=None):
+    """The production API over service.Service. X-User stands in for SSO (map your IdP's user to a role)."""
+    from .platform.auth import Forbidden
+    from .platform.logs import RECENT
+    from .service import Service
+
+    svc = svc or Service()
+    app = FastAPI(title="Docket document processing", version="2.0")
+
+    def guard(fn, *a):
+        try:
+            return fn(*a)
+        except Forbidden as e:
+            raise HTTPException(403, str(e))
+        except Denied as e:
+            raise HTTPException(409, str(e))
+        except KeyError:
+            raise HTTPException(404, "Not found.")
+
+    def need(user, perm):
+        guard(svc.roles.require, user, perm)
+
+    @app.get("/api/health")
+    def health():
+        return {"ok": True, "jobs": svc.jobs.counts(), "audit": svc.audit.verify()}
+
+    @app.get("/api/types")
+    def types():
+        return svc.snapshot()["types"]
+
+    @app.get("/api/documents")
+    def documents(status: str = None, x_user: str = Header(...)):
+        need(x_user, "document.read")
+        return svc.s.list("documents", status)
+
+    @app.get("/api/documents/{doc_id}")
+    def document(doc_id: str, x_user: str = Header(...)):
+        need(x_user, "document.read")
+        d = svc.s.get("documents", doc_id)
+        if not d:
+            raise HTTPException(404, "No such document.")
+        return d
+
+    @app.post("/api/documents/{doc_id}/{action}")
+    def document_action(doc_id: str, action: str, body: dict = Body({}), x_user: str = Header(...)):
+        if action in ("filed", "rejected") and doc_id in svc.other:
+            o = guard(svc.file_other, x_user, doc_id, action, body.get("note", ""))
+            return {"id": doc_id, "status": o["status"]}
+        args = {"correct": ("field", "value"), "override": ("check", "reason", "callback_ref"), "reject": ("reason",), "hold": ("reason",),
+                "approve": (), "release": ()}.get(action)
+        if args is None:
+            raise HTTPException(404, "No such action.")
+        item = guard(svc.act, x_user, action, doc_id, *[body.get(a) for a in args])
+        return view(item, True)
+
+    @app.post("/api/intake/run")
+    def intake(x_user: str = Header(...)):
+        return guard(svc.run_intake, x_user)
+
+    @app.get("/api/jobs")
+    def jobs(status: str = None, x_user: str = Header(...)):
+        need(x_user, "audit.read")
+        return {"counts": svc.jobs.counts(), "jobs": svc.jobs.list(status)}
+
+    @app.post("/api/jobs/run")
+    def run_jobs(x_user: str = Header(...)):
+        need(x_user, "jobs.manage")
+        return svc.jobs.run_due()
+
+    @app.post("/api/jobs/{job_id}/{what}")
+    def job_action(job_id: int, what: str, x_user: str = Header(...)):
+        need(x_user, "jobs.manage")
+        if what not in ("retry", "drop"):
+            raise HTTPException(404, "retry or drop")
+        getattr(svc.jobs, what)(job_id, x_user)
+        return svc.jobs.get(job_id)
+
+    @app.get("/api/audit")
+    def audit(target: str = None, x_user: str = Header(...)):
+        need(x_user, "audit.read")
+        return {"verify": svc.audit.verify(), "entries": svc.audit.entries(target)}
+
+    @app.get("/api/settings")
+    def settings(x_user: str = Header(...)):
+        need(x_user, "document.read")
+        return svc.snapshot()["settings"]
+
+    @app.put("/api/settings/{key}")
+    def set_setting(key: str, value=Body(..., embed=True), x_user: str = Header(...)):
+        guard(svc.update_setting, x_user, key, value)
+        return {key: svc.s.setting(key)}
+
+    @app.get("/api/integrations")
+    def integrations(x_user: str = Header(...)):
+        need(x_user, "audit.read")
+        return svc.integrations()
+
+    @app.get("/api/logs")
+    def logs(x_user: str = Header(...)):
+        need(x_user, "jobs.manage")
+        return list(RECENT)[-200:]
+
+    app.state.service = svc
+    return app
+
+
+def _service():
+    from .platform import logs
+    from .platform.store import Store
+    from .service import Service
+
+    logs.setup(stream=__import__("sys").stdout)
+    svc = Service(Store(os.environ.get("DOCINTAKE_DB", "var/docintake.db")))
+    svc.run_intake()
+    return service_app(svc)
+
+
+service = _service() if FastAPI and os.environ.get("DOCINTAKE_SERVICE") == "1" else None
