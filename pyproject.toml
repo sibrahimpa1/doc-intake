@@ -7,8 +7,8 @@ license = {text = "MIT"}
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "fastapi", "httpx", "python-multipart"]
-live = ["fastapi", "uvicorn", "python-multipart", "pypdf>=4", "anthropic>=1,<2"]
+dev = ["pytest>=7", "fastapi<0.130", "httpx", "python-multipart"]
+live = ["fastapi<0.130", "uvicorn", "python-multipart", "pypdf>=4", "anthropic>=1,<2"]
 
 [tool.setuptools]
 packages = ["docintake"]
