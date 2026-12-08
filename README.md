@@ -94,6 +94,8 @@ Who can do what is enforced in code:
 | ![Misread total](docs/screenshots/misread.png) | ![Accuracy](docs/screenshots/accuracy.png) |
 | **A contract, read and checked** | **Operations: jobs, retries, the parked post** |
 | ![Contract checks](docs/screenshots/contract.png) | ![Operations](docs/screenshots/operations.png) |
+| **What it learned: spend watch and GL coding** | **The morning digest** |
+| ![Learning](docs/screenshots/learning.png) | ![Digest](docs/screenshots/digest.png) |
 
 ## Run it
 
