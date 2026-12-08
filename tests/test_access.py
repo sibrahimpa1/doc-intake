@@ -95,3 +95,38 @@ def test_api_keys_limits_and_webhooks_over_http(monkeypatch):
     h = {"X-Docket-Timestamp": str(c.t), "X-Docket-Signature": sign("dev-webhook-secret", c.t, body)}
     assert app.post("/api/webhooks/drive", content=body, headers=h).json()["outcome"] == "accepted"
     assert app.post("/api/webhooks/drive", content=body, headers={**h, "X-Docket-Signature": "x"}).status_code == 401
+
+
+def test_paging_search_filters_and_exports():
+    s, _ = svc()
+    s.run_intake()
+    for _ in range(3):
+        s.jobs.run_due()
+    page = s.find(limit=10)
+    assert page["total"] == 45 and len(page["items"]) == 10 and page["next_offset"] == 10
+    assert "state" not in page["items"][0]
+    assert s.find(offset=40, limit=10)["next_offset"] is None
+    assert {r["vendor"] for r in s.find(vendor="cascade")["items"]} == {"Cascade Packaging Supply"}
+    assert [r["id"] for r in s.find(q="D-1035")["items"]] == ["D-1035"]
+    assert all(r["type"] == "contract" for r in s.find(type="contract")["items"]) and s.find(type="contract")["total"]
+    rows = s.export_csv("documents").splitlines()
+    assert rows[0].startswith("id,type,status") and len(rows) == 46
+    exc = s.export_csv("documents", status="exception").splitlines()
+    assert len(exc) - 1 == s.find(status="exception")["total"]
+    audit = s.export_csv("audit").splitlines()
+    assert audit[0].startswith("seq,at_utc") and len(audit) > 40
+
+
+def test_export_over_http_is_audited():
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+    from docintake.api import service_app
+
+    s, _ = svc()
+    s.run_intake()
+    app = TestClient(service_app(s))
+    r = app.get("/api/export/documents.csv?status=exception", headers={"X-User": "maya"})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert app.get("/api/export/audit.csv", headers={"X-User": "maya"}).status_code == 403
+    assert app.get("/api/documents?q=summit&limit=2", headers={"X-User": "maya"}).json()["limit"] == 2
+    assert s.audit.entries()[0]["action"] == "export"

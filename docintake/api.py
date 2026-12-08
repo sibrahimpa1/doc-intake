@@ -158,9 +158,19 @@ def service_app(svc=None):
         return svc.snapshot()["types"]
 
     @app.get("/api/documents")
-    def documents(status: str = None, x_user: str = Depends(identity)):
+    def documents(status: str = None, type: str = None, vendor: str = None, q: str = None, limit: int = 50, offset: int = 0, x_user: str = Depends(identity)):
         need(x_user, "document.read")
-        return svc.s.list("documents", status)
+        return svc.find(status, type, vendor, q, limit, max(0, offset))
+
+    @app.get("/api/export/{what}.csv")
+    def export(what: str, status: str = None, type: str = None, x_user: str = Depends(identity)):
+        from fastapi.responses import Response
+
+        need(x_user, "audit.read" if what == "audit" else "document.read")
+        filters = {k: v for k, v in (("status", status), ("type", type)) if v}
+        body = guard(svc.export_csv, what, **filters)
+        svc.audit.record(x_user, "export", what, filters)
+        return Response(body, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="docket-{what}.csv"'})
 
     @app.get("/api/documents/{doc_id}")
     def document(doc_id: str, x_user: str = Depends(identity)):

@@ -265,6 +265,46 @@ class Service:
             self.jobs.enqueue("intake.poll", {"source": src})
         return self.jobs.run_due()
 
+    # ---------- finding and exporting ----------
+    def _filter(self, status=None, type=None, vendor=None, q=None):
+        rows = self.s.list("documents", status, limit=100000)
+        if type:
+            rows = [r for r in rows if r.get("type") == type]
+        if vendor:
+            rows = [r for r in rows if vendor.lower() in (r.get("vendor") or "").lower()]
+        if q:
+            needle = q.lower().strip()
+            rows = [r for r in rows if any(needle in str(r.get(k) or "").lower() for k in ("id", "vendor", "number", "title", "total"))]
+        return rows
+
+    def find(self, status=None, type=None, vendor=None, q=None, limit=50, offset=0):
+        """Paged list for the API: filter by status, type and vendor, search across id, vendor, number and title."""
+        rows = self._filter(status, type, vendor, q)
+        limit = max(1, min(int(limit), 200))
+        page = [{k: v for k, v in r.items() if k not in ("state", "log")} for r in rows[offset:offset + limit]]
+        return {"total": len(rows), "offset": offset, "limit": limit, "next_offset": offset + limit if offset + limit < len(rows) else None, "items": page}
+
+    def export_csv(self, what, **filters):
+        import csv
+        import io
+
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        if what == "documents":
+            w.writerow(["id", "type", "status", "vendor", "number", "total", "currency", "due", "approver", "posted_ref", "open_checks"])
+            for r in self._filter(**filters):
+                total = r.get("total")
+                w.writerow([r["id"], r.get("type"), r.get("_status"), r.get("vendor") or r.get("title"), r.get("number"),
+                            f"{total / 100:.2f}" if isinstance(total, int) else "", r.get("currency"), r.get("due"), r.get("approver"), r.get("posted_ref"), " ".join(r.get("checks") or [])])
+        elif what == "audit":
+            w.writerow(["seq", "at_utc", "actor", "role", "action", "target", "detail", "hash"])
+            for e in reversed(self.audit.entries(limit=100000)):
+                at = __import__("datetime").datetime.utcfromtimestamp(e["at"]).isoformat(timespec="seconds")
+                w.writerow([e["seq"], at, e["actor"], e["role"] or "", e["action"], e["target"] or "", json.dumps(e["detail"], sort_keys=True), e["hash"]])
+        else:
+            raise KeyError(what)
+        return buf.getvalue()
+
     # ---------- machine access ----------
     def create_key(self, who, user_id, label):
         u = self.roles.require(who, "settings.edit")
