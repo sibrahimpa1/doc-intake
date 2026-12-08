@@ -118,14 +118,17 @@ def service_app(svc=None):
     """The production API over service.Service. X-User stands in for SSO (map your IdP's user to a role)."""
     from .platform.auth import Forbidden
     from .platform.logs import RECENT
+    from .platform.store import Conflict
     from .service import Service
 
     svc = svc or Service()
     app = FastAPI(title="Docket document processing", version="2.0")
 
-    def guard(fn, *a):
+    def guard(fn, *a, **kw):
         try:
-            return fn(*a)
+            return fn(*a, **kw)
+        except Conflict as e:
+            raise HTTPException(409, str(e))
         except Forbidden as e:
             raise HTTPException(403, str(e))
         except Denied as e:
@@ -158,7 +161,11 @@ def service_app(svc=None):
         return d
 
     @app.post("/api/documents/{doc_id}/{action}")
-    def document_action(doc_id: str, action: str, body: dict = Body({}), x_user: str = Header(...)):
+    def document_action(doc_id: str, action: str, body: dict = Body({}), x_user: str = Header(...), if_match: int = Header(None)):
+        if action == "post":
+            return guard(svc.post, x_user, doc_id)
+        if action == "correct_line":
+            return view(guard(svc.act, x_user, "correct_line", doc_id, int(body.get("index", -1)), body.get("changes") or {}, expect_version=if_match), True)
         if action in ("filed", "rejected") and doc_id in svc.other:
             o = guard(svc.file_other, x_user, doc_id, action, body.get("note", ""))
             return {"id": doc_id, "status": o["status"]}
@@ -166,7 +173,7 @@ def service_app(svc=None):
                 "approve": (), "release": ()}.get(action)
         if args is None:
             raise HTTPException(404, "No such action.")
-        item = guard(svc.act, x_user, action, doc_id, *[body.get(a) for a in args])
+        item = guard(svc.act, x_user, action, doc_id, *[body.get(a) for a in args], expect_version=if_match)
         return view(item, True)
 
     @app.post("/api/intake/run")

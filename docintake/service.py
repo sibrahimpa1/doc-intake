@@ -19,8 +19,8 @@ from .platform.adapters import Mock
 from .platform.audit import Audit
 from .platform.auth import Forbidden, Roles
 from .platform.jobs import Jobs, Permanent
-from .platform.store import Store
-from .workflow import Denied, Queue
+from .platform.store import Conflict, Store
+from .workflow import Denied, Item, Queue
 
 log = logging.getLogger("docintake")
 
@@ -101,6 +101,41 @@ class Service:
             if self.s.setting(k) is None:
                 self.s.set_setting(k, v)
         self._handlers()
+        self.restore()
+
+    # ---------- state that survives a restart ----------
+    @staticmethod
+    def _state(item):
+        return {"doc": item.doc, "ex": item.ex, "raw": item.raw, "status": item.status, "approver": item.approver, "checks": item.checks,
+                "overrides": item.overrides, "editors": sorted(item.editors), "log": item.log, "posted_ref": item.posted_ref, "approved_by": item.approved_by}
+
+    def restore(self):
+        """Rebuild the review queue from the database, in arrival order, so a restart or a deploy loses nothing."""
+        n = 0
+        for row in self.s.list("documents", limit=100000):
+            st = row.get("state")
+            if not st:
+                continue
+            if "ex" in st:
+                it = Item(st["doc"], st["ex"])
+                it.raw, it.status, it.approver, it.checks = st["raw"], st["status"], st["approver"], st["checks"]
+                it.overrides, it.editors, it.log = st["overrides"], set(st["editors"]), st["log"]
+                it.posted_ref, it.approved_by = st["posted_ref"], st["approved_by"]
+                self.queue.items[it.id] = it
+            else:
+                self.other[row["id"]] = st
+            n += 1
+        if n:
+            for a in ("gmail", "drive", "upload"):
+                self.adapters[a].seen |= set(self.queue.items) | set(self.other)
+            log.info("queue restored", extra={"ctx": {"documents": n}})
+        return n
+
+    def version(self, doc_id):
+        d = self.s.get("documents", doc_id)
+        if d is None:
+            raise KeyError(doc_id)
+        return d["_version"]
 
     # ---------- jobs ----------
     def _handlers(self):
@@ -163,29 +198,47 @@ class Service:
                 return d
         return None
 
-    def _save(self, item):
+    def _save(self, item, expect_version=None):
         f = item.ex["fields"]
         self.s.put("documents", item.id, {"id": item.id, "type": item.ex.get("doc_type", "invoice"), "family": "Accounts payable", "vendor": f["vendor_name"]["value"],
                                          "total": f["total"]["value"], "currency": f["currency"]["value"], "checks": [c["id"] for c in item.checks],
-                                         "approver": item.approver, "posted_ref": item.posted_ref, "log": item.log}, status=item.status)
+                                         "approver": item.approver, "posted_ref": item.posted_ref, "due": f["due_date"]["value"], "number": f["invoice_number"]["value"],
+                                         "received_at": item.doc.get("received_at"), "log": item.log, "state": self._state(item)}, status=item.status, expect_version=expect_version)
 
     def _save_other(self, doc_id):
         o = self.other[doc_id]
         self.s.put("documents", doc_id, {"id": doc_id, "type": o["type"], "family": doctypes.TYPES[o["type"]]["family"] if o["type"] else None,
-                                        "title": o["doc"]["title"], "checks": [c["id"] for c in o["checks"]], "route": o["route"]}, status=o["status"])
+                                        "title": o["doc"]["title"], "checks": [c["id"] for c in o["checks"]], "route": o["route"],
+                                        "received_at": o["doc"].get("received_at"), "state": o}, status=o["status"])
 
     # ---------- what people do ----------
-    def act(self, who, action, doc_id, *args):
-        """Every person's action goes through here: permission, the rule in workflow.py, storage, audit."""
+    def act(self, who, action, doc_id, *args, expect_version=None):
+        """Every person's action goes through here: permission, the rule in workflow.py, storage, audit.
+        expect_version (the If-Match of the API) refuses the action if someone else saved the document first."""
         perm = {"correct": "document.correct", "correct_line": "document.correct", "override": "document.override", "approve": "document.approve",
                 "reject": "document.reject", "hold": "document.correct", "release": "document.correct"}[action]
         u = self.roles.require(who, perm)
-        item = getattr(self.queue, action)(doc_id, who, *args)
+        if expect_version is not None and self.version(doc_id) != expect_version:
+            raise Conflict(f"{doc_id} changed since you opened it (now version {self.version(doc_id)}). Reload it.")
+        if action == "correct_line":
+            item = self.queue.correct_line(doc_id, who, args[0], **args[1])
+        else:
+            item = getattr(self.queue, action)(doc_id, who, *args)
         self._save(item)
         self.audit.record(who, f"document.{action}", doc_id, {"args": [str(a) for a in args], "status": item.status}, role=u["role"])
         if item.status == "approved" and action == "approve":
             self._enqueue_post(doc_id, who)
         return item
+
+    def post(self, who, doc_id):
+        """Post an approved bill now (when auto-post is off, or after a fix). The job key makes it once only."""
+        u = self.roles.require(who, "document.post")
+        item = self.queue.items[doc_id]
+        if item.status != "approved":
+            raise Denied(f"{doc_id} is {item.status.replace('_', ' ')}; only approved bills can be posted.")
+        job = self._enqueue_post(doc_id, who)
+        self.audit.record(who, "document.post_requested", doc_id, {"job": job["id"], "duplicate": job["duplicate"]}, role=u["role"])
+        return job
 
     def file_other(self, who, doc_id, decision, note=""):
         u = self.roles.require(who, "document.approve")
