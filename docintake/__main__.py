@@ -1,6 +1,7 @@
 """python -m docintake demo              run the mailbox through the checks, print the scorecard, build site/
 python -m docintake doc D-1018          one document: what was read and what the checks said
-python -m docintake extract FILE.pdf    live: read a PDF with Claude and check it (needs ANTHROPIC_API_KEY)"""
+python -m docintake extract FILE.pdf    live: read a PDF with Claude and check it (needs ANTHROPIC_API_KEY)
+python -m docintake worker [--once]     the background worker: runs due jobs, polls intake, sends the morning digest"""
 from __future__ import annotations
 
 import argparse
@@ -18,9 +19,40 @@ def show(item):
         print(f"  [{c['level']}] {c['id']}: {c['detail']}")
 
 
+def worker(once=False, interval=5.0) -> int:
+    """Runs next to the API on the same database. Polls intake every few minutes (push webhooks add polls
+    in between), runs whatever jobs are due, and queues the morning digest once a day after digest_hour."""
+    import os
+    import sys
+    import time
+
+    from .platform import logs
+    from .platform.store import Store
+    from .service import Service
+
+    logs.setup(stream=sys.stdout)
+    svc = Service(Store(os.environ.get("DOCINTAKE_DB", "var/docintake.db")))
+    poll_every, last_poll = float(os.environ.get("DOCINTAKE_POLL_SECONDS", "300")), 0.0
+    while True:
+        now = time.time()
+        if now - last_poll >= poll_every:
+            for src in ("gmail", "drive", "upload"):
+                svc.jobs.enqueue("intake.poll", {"source": src})
+            last_poll = now
+        if time.localtime(now).tm_hour >= int(os.environ.get("DOCINTAKE_DIGEST_HOUR", "8")):
+            svc.schedule_digest(time.strftime("%Y-%m-%d", time.localtime(now)))
+        ran = svc.jobs.run_due()
+        if once:
+            print(json.dumps({"ran": len(ran), "jobs": svc.jobs.counts()}))
+            return 0
+        time.sleep(interval)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="docintake")
-    ap.add_argument("cmd", choices=["demo", "doc", "extract"])
+    ap.add_argument("cmd", choices=["demo", "doc", "extract", "worker"])
+    ap.add_argument("--once", action="store_true", help="worker: one pass, then exit")
+    ap.add_argument("--interval", type=float, default=5.0, help="worker: seconds between passes")
     ap.add_argument("arg", nargs="?")
     ap.add_argument("--site", default="site/index.html")
     a = ap.parse_args(argv)
@@ -31,6 +63,8 @@ def main(argv=None) -> int:
 
         show(Queue(master(), ClaudeExtractor()).ingest({**pdf_document(a.arg), "received_at": "", "truth": {}}))
         return 0
+    if a.cmd == "worker":
+        return worker(a.once, a.interval)
     q = run_queue()
     if a.cmd == "doc":
         show(q.items[a.arg])

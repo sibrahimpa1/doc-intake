@@ -73,3 +73,17 @@ def test_api_post_line_and_if_match(tmp_path):
     assert r.status_code == 200
     r = c.post("/api/documents/D-1035/correct", json={"field": "total", "value": "1.00"}, headers={"X-User": "maya", "If-Match": str(v)})
     assert r.status_code == 409 and "changed" in r.json()["detail"]
+
+
+def test_worker_pass_runs_intake_and_jobs(tmp_path, monkeypatch, capsys):
+    import json as _json
+    from docintake.__main__ import main
+
+    monkeypatch.setenv("DOCINTAKE_DB", str(tmp_path / "w.db"))
+    monkeypatch.setenv("DOCINTAKE_DIGEST_HOUR", "0")
+    assert main(["worker", "--once"]) == 0
+    out = _json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert out["ran"] >= 3
+    assert main(["worker", "--once"]) == 0  # the second pass doesn't queue the digest again
+    s = fresh(tmp_path / "w.db")
+    assert len([j for j in s.jobs.list() if j["kind"] == "digest.daily"]) == 1

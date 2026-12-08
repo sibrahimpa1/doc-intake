@@ -55,6 +55,9 @@ class Store:
             os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
+        if path != ":memory:":
+            self.db.execute("PRAGMA journal_mode=WAL")  # the API and the worker share one file
+            self.db.execute("PRAGMA busy_timeout=5000")
         self.lock = threading.RLock()
         self.migrate()
 

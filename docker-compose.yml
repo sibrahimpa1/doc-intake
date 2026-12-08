@@ -1,12 +1,26 @@
+# One command: docker compose up. The API and the worker share one SQLite file on a volume.
+# For Postgres, point the store at it (the schema in platform/store.py runs unchanged with the noted types).
+x-env: &env
+  PRODUCT_LIVE: "${PRODUCT_LIVE:-0}"
+  DOCINTAKE_DB: /data/docintake.db
+  DOCINTAKE_AUTH: "${DOCINTAKE_AUTH:-dev}"          # "keys": only X-API-Key is accepted
+  DOCINTAKE_WEBHOOK_SECRET: "${DOCINTAKE_WEBHOOK_SECRET:-dev-webhook-secret}"
+  ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+  QBO_CLIENT_ID: "${QBO_CLIENT_ID:-}"
+  QBO_REALM_ID: "${QBO_REALM_ID:-}"
 services:
-  docket:
+  api:
     build: .
     ports: ["8000:8000"]
     volumes: ["docket-data:/data"]
+    environment: *env
+  worker:
+    build: .
+    command: ["python", "-m", "docintake", "worker"]
+    volumes: ["docket-data:/data"]
     environment:
-      PRODUCT_LIVE: "${PRODUCT_LIVE:-0}"
-      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
-      QBO_CLIENT_ID: "${QBO_CLIENT_ID:-}"
-      QBO_REALM_ID: "${QBO_REALM_ID:-}"
+      <<: *env
+      DOCINTAKE_DIGEST_HOUR: "8"
+    depends_on: [api]
 volumes:
   docket-data:
