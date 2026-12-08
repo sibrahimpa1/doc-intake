@@ -1,0 +1,1986 @@
+[
+ {
+  "vendor": "V-01",
+  "month": "2025-11",
+  "total": 124325,
+  "lines": [
+   {
+    "description": "Green coffee, Brazil Cerrado 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 124325
+   }
+  ]
+ },
+ {
+  "vendor": "V-01",
+  "month": "2025-12",
+  "total": 135915,
+  "lines": [
+   {
+    "description": "Green coffee, Brazil Cerrado 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 67957
+   },
+   {
+    "description": "Green coffee, Colombia Huila 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 67958
+   }
+  ]
+ },
+ {
+  "vendor": "V-01",
+  "month": "2026-01",
+  "total": 130525,
+  "lines": [
+   {
+    "description": "Green coffee, Brazil Cerrado 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 130525
+   }
+  ]
+ },
+ {
+  "vendor": "V-01",
+  "month": "2026-02",
+  "total": 119665,
+  "lines": [
+   {
+    "description": "Green coffee, Brazil Cerrado 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 59832
+   },
+   {
+    "description": "Green coffee, Colombia Huila 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 59833
+   }
+  ]
+ },
+ {
+  "vendor": "V-01",
+  "month": "2026-03",
+  "total": 112055,
+  "lines": [
+   {
+    "description": "Green coffee, Brazil Cerrado 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 112055
+   }
+  ]
+ },
+ {
+  "vendor": "V-01",
+  "month": "2026-04",
+  "total": 105440,
+  "lines": [
+   {
+    "description": "Green coffee, Brazil Cerrado 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 52720
+   },
+   {
+    "description": "Green coffee, Colombia Huila 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 52720
+   }
+  ]
+ },
+ {
+  "vendor": "V-01",
+  "month": "2026-05",
+  "total": 99390,
+  "lines": [
+   {
+    "description": "Green coffee, Brazil Cerrado 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 99390
+   }
+  ]
+ },
+ {
+  "vendor": "V-01",
+  "month": "2026-06",
+  "total": 122200,
+  "lines": [
+   {
+    "description": "Green coffee, Brazil Cerrado 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 61100
+   },
+   {
+    "description": "Green coffee, Colombia Huila 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 61100
+   }
+  ]
+ },
+ {
+  "vendor": "V-01",
+  "month": "2026-07",
+  "total": 96690,
+  "lines": [
+   {
+    "description": "Green coffee, Brazil Cerrado 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 96690
+   }
+  ]
+ },
+ {
+  "vendor": "V-01",
+  "month": "2026-08",
+  "total": 122765,
+  "lines": [
+   {
+    "description": "Green coffee, Brazil Cerrado 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 61382
+   },
+   {
+    "description": "Green coffee, Colombia Huila 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 61383
+   }
+  ]
+ },
+ {
+  "vendor": "V-01",
+  "month": "2026-09",
+  "total": 98970,
+  "lines": [
+   {
+    "description": "Green coffee, Brazil Cerrado 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 98970
+   }
+  ]
+ },
+ {
+  "vendor": "V-01",
+  "month": "2026-10",
+  "total": 98340,
+  "lines": [
+   {
+    "description": "Green coffee, Brazil Cerrado 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 49170
+   },
+   {
+    "description": "Green coffee, Colombia Huila 60kg",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 49170
+   }
+  ]
+ },
+ {
+  "vendor": "V-02",
+  "month": "2025-11",
+  "total": 97295,
+  "lines": [
+   {
+    "description": "Kraft bags with valve, 12 oz (case)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 97295
+   }
+  ]
+ },
+ {
+  "vendor": "V-02",
+  "month": "2025-12",
+  "total": 89820,
+  "lines": [
+   {
+    "description": "Kraft bags with valve, 12 oz (case)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 44910
+   },
+   {
+    "description": "Round labels, 2 in (roll)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 44910
+   }
+  ]
+ },
+ {
+  "vendor": "V-02",
+  "month": "2026-01",
+  "total": 110255,
+  "lines": [
+   {
+    "description": "Kraft bags with valve, 12 oz (case)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 110255
+   }
+  ]
+ },
+ {
+  "vendor": "V-02",
+  "month": "2026-02",
+  "total": 102095,
+  "lines": [
+   {
+    "description": "Kraft bags with valve, 12 oz (case)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 34031
+   },
+   {
+    "description": "Round labels, 2 in (roll)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 34031
+   },
+   {
+    "description": "Pallet delivery charge",
+    "gl": "6100",
+    "corrected_by": "dana",
+    "amount": 34033
+   }
+  ]
+ },
+ {
+  "vendor": "V-02",
+  "month": "2026-03",
+  "total": 99085,
+  "lines": [
+   {
+    "description": "Kraft bags with valve, 12 oz (case)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 99085
+   }
+  ]
+ },
+ {
+  "vendor": "V-02",
+  "month": "2026-04",
+  "total": 84835,
+  "lines": [
+   {
+    "description": "Kraft bags with valve, 12 oz (case)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 42417
+   },
+   {
+    "description": "Round labels, 2 in (roll)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 42418
+   }
+  ]
+ },
+ {
+  "vendor": "V-02",
+  "month": "2026-05",
+  "total": 119750,
+  "lines": [
+   {
+    "description": "Kraft bags with valve, 12 oz (case)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 119750
+   }
+  ]
+ },
+ {
+  "vendor": "V-02",
+  "month": "2026-06",
+  "total": 125845,
+  "lines": [
+   {
+    "description": "Kraft bags with valve, 12 oz (case)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 62922
+   },
+   {
+    "description": "Round labels, 2 in (roll)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 62923
+   }
+  ]
+ },
+ {
+  "vendor": "V-02",
+  "month": "2026-07",
+  "total": 116810,
+  "lines": [
+   {
+    "description": "Kraft bags with valve, 12 oz (case)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 58405
+   },
+   {
+    "description": "Freight surcharge, rush order",
+    "gl": "6100",
+    "corrected_by": "tom",
+    "amount": 58405
+   }
+  ]
+ },
+ {
+  "vendor": "V-02",
+  "month": "2026-08",
+  "total": 96480,
+  "lines": [
+   {
+    "description": "Kraft bags with valve, 12 oz (case)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 48240
+   },
+   {
+    "description": "Round labels, 2 in (roll)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 48240
+   }
+  ]
+ },
+ {
+  "vendor": "V-02",
+  "month": "2026-09",
+  "total": 79230,
+  "lines": [
+   {
+    "description": "Kraft bags with valve, 12 oz (case)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 79230
+   }
+  ]
+ },
+ {
+  "vendor": "V-02",
+  "month": "2026-10",
+  "total": 96495,
+  "lines": [
+   {
+    "description": "Kraft bags with valve, 12 oz (case)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 48247
+   },
+   {
+    "description": "Round labels, 2 in (roll)",
+    "gl": "5100",
+    "corrected_by": null,
+    "amount": 48248
+   }
+  ]
+ },
+ {
+  "vendor": "V-03",
+  "month": "2025-11",
+  "total": 54190,
+  "lines": [
+   {
+    "description": "Whole milk, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 54190
+   }
+  ]
+ },
+ {
+  "vendor": "V-03",
+  "month": "2025-12",
+  "total": 56760,
+  "lines": [
+   {
+    "description": "Whole milk, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 28380
+   },
+   {
+    "description": "Oat base, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 28380
+   }
+  ]
+ },
+ {
+  "vendor": "V-03",
+  "month": "2026-01",
+  "total": 81295,
+  "lines": [
+   {
+    "description": "Whole milk, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 81295
+   }
+  ]
+ },
+ {
+  "vendor": "V-03",
+  "month": "2026-02",
+  "total": 66165,
+  "lines": [
+   {
+    "description": "Whole milk, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 33082
+   },
+   {
+    "description": "Oat base, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 33083
+   }
+  ]
+ },
+ {
+  "vendor": "V-03",
+  "month": "2026-03",
+  "total": 75615,
+  "lines": [
+   {
+    "description": "Whole milk, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 75615
+   }
+  ]
+ },
+ {
+  "vendor": "V-03",
+  "month": "2026-04",
+  "total": 89160,
+  "lines": [
+   {
+    "description": "Whole milk, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 44580
+   },
+   {
+    "description": "Oat base, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 44580
+   }
+  ]
+ },
+ {
+  "vendor": "V-03",
+  "month": "2026-05",
+  "total": 84055,
+  "lines": [
+   {
+    "description": "Whole milk, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 84055
+   }
+  ]
+ },
+ {
+  "vendor": "V-03",
+  "month": "2026-06",
+  "total": 68440,
+  "lines": [
+   {
+    "description": "Whole milk, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 34220
+   },
+   {
+    "description": "Oat base, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 34220
+   }
+  ]
+ },
+ {
+  "vendor": "V-03",
+  "month": "2026-07",
+  "total": 67090,
+  "lines": [
+   {
+    "description": "Whole milk, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 67090
+   }
+  ]
+ },
+ {
+  "vendor": "V-03",
+  "month": "2026-08",
+  "total": 64890,
+  "lines": [
+   {
+    "description": "Whole milk, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 32445
+   },
+   {
+    "description": "Oat base, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 32445
+   }
+  ]
+ },
+ {
+  "vendor": "V-03",
+  "month": "2026-09",
+  "total": 67505,
+  "lines": [
+   {
+    "description": "Whole milk, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 67505
+   }
+  ]
+ },
+ {
+  "vendor": "V-03",
+  "month": "2026-10",
+  "total": 80255,
+  "lines": [
+   {
+    "description": "Whole milk, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 40127
+   },
+   {
+    "description": "Oat base, 5 gal",
+    "gl": "5000",
+    "corrected_by": null,
+    "amount": 40128
+   }
+  ]
+ },
+ {
+  "vendor": "V-04",
+  "month": "2025-11",
+  "total": 151065,
+  "lines": [
+   {
+    "description": "LTL freight Newark to Portland",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 151065
+   }
+  ]
+ },
+ {
+  "vendor": "V-04",
+  "month": "2025-12",
+  "total": 151195,
+  "lines": [
+   {
+    "description": "LTL freight Newark to Portland",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 75597
+   },
+   {
+    "description": "Liftgate delivery",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 75598
+   }
+  ]
+ },
+ {
+  "vendor": "V-04",
+  "month": "2026-01",
+  "total": 122270,
+  "lines": [
+   {
+    "description": "LTL freight Newark to Portland",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 122270
+   }
+  ]
+ },
+ {
+  "vendor": "V-04",
+  "month": "2026-02",
+  "total": 184570,
+  "lines": [
+   {
+    "description": "LTL freight Newark to Portland",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 92285
+   },
+   {
+    "description": "Liftgate delivery",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 92285
+   }
+  ]
+ },
+ {
+  "vendor": "V-04",
+  "month": "2026-03",
+  "total": 165875,
+  "lines": [
+   {
+    "description": "LTL freight Newark to Portland",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 165875
+   }
+  ]
+ },
+ {
+  "vendor": "V-04",
+  "month": "2026-04",
+  "total": 169260,
+  "lines": [
+   {
+    "description": "LTL freight Newark to Portland",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 84630
+   },
+   {
+    "description": "Liftgate delivery",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 84630
+   }
+  ]
+ },
+ {
+  "vendor": "V-04",
+  "month": "2026-05",
+  "total": 140730,
+  "lines": [
+   {
+    "description": "LTL freight Newark to Portland",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 140730
+   }
+  ]
+ },
+ {
+  "vendor": "V-04",
+  "month": "2026-06",
+  "total": 149925,
+  "lines": [
+   {
+    "description": "LTL freight Newark to Portland",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 74962
+   },
+   {
+    "description": "Liftgate delivery",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 74963
+   }
+  ]
+ },
+ {
+  "vendor": "V-04",
+  "month": "2026-07",
+  "total": 139870,
+  "lines": [
+   {
+    "description": "LTL freight Newark to Portland",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 139870
+   }
+  ]
+ },
+ {
+  "vendor": "V-04",
+  "month": "2026-08",
+  "total": 156470,
+  "lines": [
+   {
+    "description": "LTL freight Newark to Portland",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 78235
+   },
+   {
+    "description": "Liftgate delivery",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 78235
+   }
+  ]
+ },
+ {
+  "vendor": "V-04",
+  "month": "2026-09",
+  "total": 161560,
+  "lines": [
+   {
+    "description": "LTL freight Newark to Portland",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 161560
+   }
+  ]
+ },
+ {
+  "vendor": "V-04",
+  "month": "2026-10",
+  "total": 125455,
+  "lines": [
+   {
+    "description": "LTL freight Newark to Portland",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 62727
+   },
+   {
+    "description": "Liftgate delivery",
+    "gl": "6100",
+    "corrected_by": null,
+    "amount": 62728
+   }
+  ]
+ },
+ {
+  "vendor": "V-05",
+  "month": "2025-11",
+  "total": 1850000,
+  "lines": [
+   {
+    "description": "Rent, 410 Foundry Row, 2025-11",
+    "gl": "6200",
+    "corrected_by": null,
+    "amount": 1850000
+   }
+  ]
+ },
+ {
+  "vendor": "V-05",
+  "month": "2025-12",
+  "total": 1850000,
+  "lines": [
+   {
+    "description": "Rent, 410 Foundry Row, 2025-12",
+    "gl": "6200",
+    "corrected_by": null,
+    "amount": 1850000
+   }
+  ]
+ },
+ {
+  "vendor": "V-05",
+  "month": "2026-01",
+  "total": 1850000,
+  "lines": [
+   {
+    "description": "Rent, 410 Foundry Row, 2026-01",
+    "gl": "6200",
+    "corrected_by": null,
+    "amount": 1850000
+   }
+  ]
+ },
+ {
+  "vendor": "V-05",
+  "month": "2026-02",
+  "total": 1850000,
+  "lines": [
+   {
+    "description": "Rent, 410 Foundry Row, 2026-02",
+    "gl": "6200",
+    "corrected_by": null,
+    "amount": 1850000
+   }
+  ]
+ },
+ {
+  "vendor": "V-05",
+  "month": "2026-03",
+  "total": 1850000,
+  "lines": [
+   {
+    "description": "Rent, 410 Foundry Row, 2026-03",
+    "gl": "6200",
+    "corrected_by": null,
+    "amount": 1850000
+   }
+  ]
+ },
+ {
+  "vendor": "V-05",
+  "month": "2026-04",
+  "total": 1850000,
+  "lines": [
+   {
+    "description": "Rent, 410 Foundry Row, 2026-04",
+    "gl": "6200",
+    "corrected_by": null,
+    "amount": 1850000
+   }
+  ]
+ },
+ {
+  "vendor": "V-05",
+  "month": "2026-05",
+  "total": 1850000,
+  "lines": [
+   {
+    "description": "Rent, 410 Foundry Row, 2026-05",
+    "gl": "6200",
+    "corrected_by": null,
+    "amount": 1850000
+   }
+  ]
+ },
+ {
+  "vendor": "V-05",
+  "month": "2026-06",
+  "total": 1850000,
+  "lines": [
+   {
+    "description": "Rent, 410 Foundry Row, 2026-06",
+    "gl": "6200",
+    "corrected_by": null,
+    "amount": 1850000
+   }
+  ]
+ },
+ {
+  "vendor": "V-05",
+  "month": "2026-07",
+  "total": 1850000,
+  "lines": [
+   {
+    "description": "Rent, 410 Foundry Row, 2026-07",
+    "gl": "6200",
+    "corrected_by": null,
+    "amount": 1850000
+   }
+  ]
+ },
+ {
+  "vendor": "V-05",
+  "month": "2026-08",
+  "total": 1850000,
+  "lines": [
+   {
+    "description": "Rent, 410 Foundry Row, 2026-08",
+    "gl": "6200",
+    "corrected_by": null,
+    "amount": 1850000
+   }
+  ]
+ },
+ {
+  "vendor": "V-05",
+  "month": "2026-09",
+  "total": 1850000,
+  "lines": [
+   {
+    "description": "Rent, 410 Foundry Row, 2026-09",
+    "gl": "6200",
+    "corrected_by": null,
+    "amount": 1850000
+   }
+  ]
+ },
+ {
+  "vendor": "V-05",
+  "month": "2026-10",
+  "total": 1850000,
+  "lines": [
+   {
+    "description": "Rent, 410 Foundry Row, 2026-10",
+    "gl": "6200",
+    "corrected_by": null,
+    "amount": 1850000
+   }
+  ]
+ },
+ {
+  "vendor": "V-06",
+  "month": "2025-11",
+  "total": 68930,
+  "lines": [
+   {
+    "description": "Electric service, 2025-11",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 68930
+   }
+  ]
+ },
+ {
+  "vendor": "V-06",
+  "month": "2025-12",
+  "total": 62630,
+  "lines": [
+   {
+    "description": "Electric service, 2025-12",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 31315
+   },
+   {
+    "description": "Basic charge, 2025-12",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 31315
+   }
+  ]
+ },
+ {
+  "vendor": "V-06",
+  "month": "2026-01",
+  "total": 61520,
+  "lines": [
+   {
+    "description": "Electric service, 2026-01",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 61520
+   }
+  ]
+ },
+ {
+  "vendor": "V-06",
+  "month": "2026-02",
+  "total": 54900,
+  "lines": [
+   {
+    "description": "Electric service, 2026-02",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 27450
+   },
+   {
+    "description": "Basic charge, 2026-02",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 27450
+   }
+  ]
+ },
+ {
+  "vendor": "V-06",
+  "month": "2026-03",
+  "total": 66550,
+  "lines": [
+   {
+    "description": "Electric service, 2026-03",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 66550
+   }
+  ]
+ },
+ {
+  "vendor": "V-06",
+  "month": "2026-04",
+  "total": 64645,
+  "lines": [
+   {
+    "description": "Electric service, 2026-04",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 32322
+   },
+   {
+    "description": "Basic charge, 2026-04",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 32323
+   }
+  ]
+ },
+ {
+  "vendor": "V-06",
+  "month": "2026-05",
+  "total": 64730,
+  "lines": [
+   {
+    "description": "Electric service, 2026-05",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 64730
+   }
+  ]
+ },
+ {
+  "vendor": "V-06",
+  "month": "2026-06",
+  "total": 60465,
+  "lines": [
+   {
+    "description": "Electric service, 2026-06",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 30232
+   },
+   {
+    "description": "Basic charge, 2026-06",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 30233
+   }
+  ]
+ },
+ {
+  "vendor": "V-06",
+  "month": "2026-07",
+  "total": 70975,
+  "lines": [
+   {
+    "description": "Electric service, 2026-07",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 70975
+   }
+  ]
+ },
+ {
+  "vendor": "V-06",
+  "month": "2026-08",
+  "total": 63820,
+  "lines": [
+   {
+    "description": "Electric service, 2026-08",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 31910
+   },
+   {
+    "description": "Basic charge, 2026-08",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 31910
+   }
+  ]
+ },
+ {
+  "vendor": "V-06",
+  "month": "2026-09",
+  "total": 63400,
+  "lines": [
+   {
+    "description": "Electric service, 2026-09",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 63400
+   }
+  ]
+ },
+ {
+  "vendor": "V-06",
+  "month": "2026-10",
+  "total": 63800,
+  "lines": [
+   {
+    "description": "Electric service, 2026-10",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 31900
+   },
+   {
+    "description": "Basic charge, 2026-10",
+    "gl": "6300",
+    "corrected_by": null,
+    "amount": 31900
+   }
+  ]
+ },
+ {
+  "vendor": "V-07",
+  "month": "2025-11",
+  "total": 420000,
+  "lines": [
+   {
+    "description": "Managed IT, 2025-11",
+    "gl": "6400",
+    "corrected_by": null,
+    "amount": 420000
+   }
+  ]
+ },
+ {
+  "vendor": "V-07",
+  "month": "2025-12",
+  "total": 420000,
+  "lines": [
+   {
+    "description": "Managed IT, 2025-12",
+    "gl": "6400",
+    "corrected_by": null,
+    "amount": 420000
+   }
+  ]
+ },
+ {
+  "vendor": "V-07",
+  "month": "2026-01",
+  "total": 420000,
+  "lines": [
+   {
+    "description": "Managed IT, 2026-01",
+    "gl": "6400",
+    "corrected_by": null,
+    "amount": 420000
+   }
+  ]
+ },
+ {
+  "vendor": "V-07",
+  "month": "2026-02",
+  "total": 420000,
+  "lines": [
+   {
+    "description": "Managed IT, 2026-02",
+    "gl": "6400",
+    "corrected_by": null,
+    "amount": 420000
+   }
+  ]
+ },
+ {
+  "vendor": "V-07",
+  "month": "2026-03",
+  "total": 420000,
+  "lines": [
+   {
+    "description": "Managed IT, 2026-03",
+    "gl": "6400",
+    "corrected_by": null,
+    "amount": 420000
+   }
+  ]
+ },
+ {
+  "vendor": "V-07",
+  "month": "2026-04",
+  "total": 420000,
+  "lines": [
+   {
+    "description": "Managed IT, 2026-04",
+    "gl": "6400",
+    "corrected_by": null,
+    "amount": 210000
+   },
+   {
+    "description": "Laptops, 14 in",
+    "gl": "1500",
+    "corrected_by": "dana",
+    "amount": 210000
+   }
+  ]
+ },
+ {
+  "vendor": "V-07",
+  "month": "2026-05",
+  "total": 420000,
+  "lines": [
+   {
+    "description": "Managed IT, 2026-05",
+    "gl": "6400",
+    "corrected_by": null,
+    "amount": 420000
+   }
+  ]
+ },
+ {
+  "vendor": "V-07",
+  "month": "2026-06",
+  "total": 420000,
+  "lines": [
+   {
+    "description": "Managed IT, 2026-06",
+    "gl": "6400",
+    "corrected_by": null,
+    "amount": 420000
+   }
+  ]
+ },
+ {
+  "vendor": "V-07",
+  "month": "2026-07",
+  "total": 420000,
+  "lines": [
+   {
+    "description": "Managed IT, 2026-07",
+    "gl": "6400",
+    "corrected_by": null,
+    "amount": 420000
+   }
+  ]
+ },
+ {
+  "vendor": "V-07",
+  "month": "2026-08",
+  "total": 420000,
+  "lines": [
+   {
+    "description": "Managed IT, 2026-08",
+    "gl": "6400",
+    "corrected_by": null,
+    "amount": 420000
+   }
+  ]
+ },
+ {
+  "vendor": "V-07",
+  "month": "2026-09",
+  "total": 420000,
+  "lines": [
+   {
+    "description": "Managed IT, 2026-09",
+    "gl": "6400",
+    "corrected_by": null,
+    "amount": 420000
+   }
+  ]
+ },
+ {
+  "vendor": "V-07",
+  "month": "2026-10",
+  "total": 420000,
+  "lines": [
+   {
+    "description": "Managed IT, 2026-10",
+    "gl": "6400",
+    "corrected_by": null,
+    "amount": 420000
+   }
+  ]
+ },
+ {
+  "vendor": "V-09",
+  "month": "2025-11",
+  "total": 119840,
+  "lines": [
+   {
+    "description": "Cafe and roastery cleaning",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 119840
+   }
+  ]
+ },
+ {
+  "vendor": "V-09",
+  "month": "2025-12",
+  "total": 117585,
+  "lines": [
+   {
+    "description": "Cafe and roastery cleaning",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 58792
+   },
+   {
+    "description": "Floor stripping and wax",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 58793
+   }
+  ]
+ },
+ {
+  "vendor": "V-09",
+  "month": "2026-01",
+  "total": 120240,
+  "lines": [
+   {
+    "description": "Cafe and roastery cleaning",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 120240
+   }
+  ]
+ },
+ {
+  "vendor": "V-09",
+  "month": "2026-02",
+  "total": 125080,
+  "lines": [
+   {
+    "description": "Cafe and roastery cleaning",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 62540
+   },
+   {
+    "description": "Floor stripping and wax",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 62540
+   }
+  ]
+ },
+ {
+  "vendor": "V-09",
+  "month": "2026-03",
+  "total": 119585,
+  "lines": [
+   {
+    "description": "Cafe and roastery cleaning",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 119585
+   }
+  ]
+ },
+ {
+  "vendor": "V-09",
+  "month": "2026-04",
+  "total": 112070,
+  "lines": [
+   {
+    "description": "Cafe and roastery cleaning",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 56035
+   },
+   {
+    "description": "Floor stripping and wax",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 56035
+   }
+  ]
+ },
+ {
+  "vendor": "V-09",
+  "month": "2026-05",
+  "total": 127110,
+  "lines": [
+   {
+    "description": "Cafe and roastery cleaning",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 127110
+   }
+  ]
+ },
+ {
+  "vendor": "V-09",
+  "month": "2026-06",
+  "total": 123790,
+  "lines": [
+   {
+    "description": "Cafe and roastery cleaning",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 61895
+   },
+   {
+    "description": "Floor stripping and wax",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 61895
+   }
+  ]
+ },
+ {
+  "vendor": "V-09",
+  "month": "2026-07",
+  "total": 126950,
+  "lines": [
+   {
+    "description": "Cafe and roastery cleaning",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 126950
+   }
+  ]
+ },
+ {
+  "vendor": "V-09",
+  "month": "2026-08",
+  "total": 121405,
+  "lines": [
+   {
+    "description": "Cafe and roastery cleaning",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 60702
+   },
+   {
+    "description": "Floor stripping and wax",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 60703
+   }
+  ]
+ },
+ {
+  "vendor": "V-09",
+  "month": "2026-09",
+  "total": 112795,
+  "lines": [
+   {
+    "description": "Cafe and roastery cleaning",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 112795
+   }
+  ]
+ },
+ {
+  "vendor": "V-09",
+  "month": "2026-10",
+  "total": 122575,
+  "lines": [
+   {
+    "description": "Cafe and roastery cleaning",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 61287
+   },
+   {
+    "description": "Floor stripping and wax",
+    "gl": "6500",
+    "corrected_by": null,
+    "amount": 61288
+   }
+  ]
+ },
+ {
+  "vendor": "V-10",
+  "month": "2025-11",
+  "total": 160715,
+  "lines": [
+   {
+    "description": "Campaign design",
+    "gl": "6600",
+    "corrected_by": null,
+    "amount": 160715
+   }
+  ]
+ },
+ {
+  "vendor": "V-10",
+  "month": "2026-02",
+  "total": 94740,
+  "lines": [
+   {
+    "description": "Campaign design",
+    "gl": "6600",
+    "corrected_by": null,
+    "amount": 47370
+   },
+   {
+    "description": "Newsletter production",
+    "gl": "6600",
+    "corrected_by": null,
+    "amount": 47370
+   }
+  ]
+ },
+ {
+  "vendor": "V-10",
+  "month": "2026-05",
+  "total": 126680,
+  "lines": [
+   {
+    "description": "Campaign design",
+    "gl": "6600",
+    "corrected_by": null,
+    "amount": 126680
+   }
+  ]
+ },
+ {
+  "vendor": "V-10",
+  "month": "2026-08",
+  "total": 115855,
+  "lines": [
+   {
+    "description": "Campaign design",
+    "gl": "6600",
+    "corrected_by": null,
+    "amount": 57927
+   },
+   {
+    "description": "Newsletter production",
+    "gl": "6600",
+    "corrected_by": null,
+    "amount": 57928
+   }
+  ]
+ },
+ {
+  "vendor": "V-11",
+  "month": "2025-11",
+  "total": 238500,
+  "lines": [
+   {
+    "description": "General liability, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 238500
+   }
+  ]
+ },
+ {
+  "vendor": "V-11",
+  "month": "2025-12",
+  "total": 238500,
+  "lines": [
+   {
+    "description": "General liability, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 119250
+   },
+   {
+    "description": "Property cover, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 119250
+   }
+  ]
+ },
+ {
+  "vendor": "V-11",
+  "month": "2026-01",
+  "total": 238500,
+  "lines": [
+   {
+    "description": "General liability, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 238500
+   }
+  ]
+ },
+ {
+  "vendor": "V-11",
+  "month": "2026-02",
+  "total": 238500,
+  "lines": [
+   {
+    "description": "General liability, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 119250
+   },
+   {
+    "description": "Property cover, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 119250
+   }
+  ]
+ },
+ {
+  "vendor": "V-11",
+  "month": "2026-03",
+  "total": 238500,
+  "lines": [
+   {
+    "description": "General liability, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 238500
+   }
+  ]
+ },
+ {
+  "vendor": "V-11",
+  "month": "2026-04",
+  "total": 238500,
+  "lines": [
+   {
+    "description": "General liability, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 119250
+   },
+   {
+    "description": "Property cover, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 119250
+   }
+  ]
+ },
+ {
+  "vendor": "V-11",
+  "month": "2026-05",
+  "total": 238500,
+  "lines": [
+   {
+    "description": "General liability, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 238500
+   }
+  ]
+ },
+ {
+  "vendor": "V-11",
+  "month": "2026-06",
+  "total": 238500,
+  "lines": [
+   {
+    "description": "General liability, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 119250
+   },
+   {
+    "description": "Property cover, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 119250
+   }
+  ]
+ },
+ {
+  "vendor": "V-11",
+  "month": "2026-07",
+  "total": 238500,
+  "lines": [
+   {
+    "description": "General liability, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 238500
+   }
+  ]
+ },
+ {
+  "vendor": "V-11",
+  "month": "2026-08",
+  "total": 238500,
+  "lines": [
+   {
+    "description": "General liability, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 119250
+   },
+   {
+    "description": "Property cover, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 119250
+   }
+  ]
+ },
+ {
+  "vendor": "V-11",
+  "month": "2026-09",
+  "total": 238500,
+  "lines": [
+   {
+    "description": "General liability, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 238500
+   }
+  ]
+ },
+ {
+  "vendor": "V-11",
+  "month": "2026-10",
+  "total": 238500,
+  "lines": [
+   {
+    "description": "General liability, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 119250
+   },
+   {
+    "description": "Property cover, monthly",
+    "gl": "6700",
+    "corrected_by": null,
+    "amount": 119250
+   }
+  ]
+ },
+ {
+  "vendor": "V-13",
+  "month": "2025-11",
+  "total": 40285,
+  "lines": [
+   {
+    "description": "Espresso machine group head rebuild",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 40285
+   }
+  ]
+ },
+ {
+  "vendor": "V-13",
+  "month": "2025-12",
+  "total": 55280,
+  "lines": [
+   {
+    "description": "Espresso machine group head rebuild",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 27640
+   },
+   {
+    "description": "Cooler door gasket",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 27640
+   }
+  ]
+ },
+ {
+  "vendor": "V-13",
+  "month": "2026-01",
+  "total": 83905,
+  "lines": [
+   {
+    "description": "Espresso machine group head rebuild",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 20976
+   },
+   {
+    "description": "Cooler door gasket",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 20976
+   },
+   {
+    "description": "Labor",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 20976
+   },
+   {
+    "description": "Reach-in cooler compressor replacement",
+    "gl": "1500",
+    "corrected_by": "dana",
+    "amount": 20977
+   }
+  ]
+ },
+ {
+  "vendor": "V-13",
+  "month": "2026-02",
+  "total": 76330,
+  "lines": [
+   {
+    "description": "Espresso machine group head rebuild",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 76330
+   }
+  ]
+ },
+ {
+  "vendor": "V-13",
+  "month": "2026-03",
+  "total": 85175,
+  "lines": [
+   {
+    "description": "Espresso machine group head rebuild",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 42587
+   },
+   {
+    "description": "Cooler door gasket",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 42588
+   }
+  ]
+ },
+ {
+  "vendor": "V-13",
+  "month": "2026-04",
+  "total": 100090,
+  "lines": [
+   {
+    "description": "Espresso machine group head rebuild",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 33363
+   },
+   {
+    "description": "Cooler door gasket",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 33363
+   },
+   {
+    "description": "Labor",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 33364
+   }
+  ]
+ },
+ {
+  "vendor": "V-13",
+  "month": "2026-05",
+  "total": 51280,
+  "lines": [
+   {
+    "description": "Espresso machine group head rebuild",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 25640
+   },
+   {
+    "description": "Ice machine compressor",
+    "gl": "1500",
+    "corrected_by": "dana",
+    "amount": 25640
+   }
+  ]
+ },
+ {
+  "vendor": "V-13",
+  "month": "2026-06",
+  "total": 33865,
+  "lines": [
+   {
+    "description": "Espresso machine group head rebuild",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 16932
+   },
+   {
+    "description": "Cooler door gasket",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 16933
+   }
+  ]
+ },
+ {
+  "vendor": "V-13",
+  "month": "2026-07",
+  "total": 37590,
+  "lines": [
+   {
+    "description": "Espresso machine group head rebuild",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 12530
+   },
+   {
+    "description": "Cooler door gasket",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 12530
+   },
+   {
+    "description": "Labor",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 12530
+   }
+  ]
+ },
+ {
+  "vendor": "V-13",
+  "month": "2026-08",
+  "total": 111900,
+  "lines": [
+   {
+    "description": "Espresso machine group head rebuild",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 55950
+   },
+   {
+    "description": "Walk-in freezer compressor, installed",
+    "gl": "1500",
+    "corrected_by": "tom",
+    "amount": 55950
+   }
+  ]
+ },
+ {
+  "vendor": "V-13",
+  "month": "2026-09",
+  "total": 72365,
+  "lines": [
+   {
+    "description": "Espresso machine group head rebuild",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 36182
+   },
+   {
+    "description": "Cooler door gasket",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 36183
+   }
+  ]
+ },
+ {
+  "vendor": "V-13",
+  "month": "2026-10",
+  "total": 32930,
+  "lines": [
+   {
+    "description": "Espresso machine group head rebuild",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 10976
+   },
+   {
+    "description": "Cooler door gasket",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 10976
+   },
+   {
+    "description": "Labor",
+    "gl": "6800",
+    "corrected_by": null,
+    "amount": 10978
+   }
+  ]
+ }
+]

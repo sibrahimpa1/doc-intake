@@ -13,9 +13,9 @@ import os
 from datetime import date
 from pathlib import Path
 
-from . import doctypes
+from . import checks, doctypes, smart
 from .data import ROOT, ReplayExtractor, corpus, master
-from .ledger import qbo_bill, xero_invoice
+from .ledger import _parts, gl_for, qbo_bill, xero_invoice
 from .platform.access import ApiKeys, RateLimit, Webhooks
 from .platform.adapters import Mock
 from .platform.audit import Audit
@@ -37,6 +37,7 @@ PERMISSIONS = {
     "jobs.manage": ["Controller"],
     "settings.edit": ["Controller"],
     "audit.read": ["AP manager", "Controller", "Auditor"],
+    "digest.read": ["AP clerk", "AP manager", "Controller", "Auditor"],
 }
 
 DEFAULT_SETTINGS = {"ledger": "quickbooks", "auto_post": True, "notify_channel": "#ap-approvals", "retention_days": 2555, "rate_limit_per_minute": 120,
@@ -102,6 +103,11 @@ class Service:
         self.allow_user_header = os.environ.get("DOCINTAKE_AUTH", "dev") != "keys"
         self.queue = Queue(self.m, extractor or ReplayExtractor(), None)
         self.other = {}
+        self.signals = {}  # document id -> spend watch result
+        past = smart.history()
+        self.spend = smart.SpendWatch(past)
+        self.gl = smart.GlMemory(self.s)
+        self.gl.seed(past)
         for k, v in DEFAULT_SETTINGS.items():
             if self.s.setting(k) is None:
                 self.s.set_setting(k, v)
@@ -122,6 +128,8 @@ class Service:
             st = row.get("state")
             if not st:
                 continue
+            if row.get("signals"):
+                self.signals[row["id"]] = row["signals"]
             if "ex" in st:
                 it = Item(st["doc"], st["ex"])
                 it.raw, it.status, it.approver, it.checks = st["raw"], st["status"], st["approver"], st["checks"]
@@ -169,6 +177,7 @@ class Service:
                     self.jobs.enqueue("notify", {"id": d["id"], "why": r["status"]}, key=f"notify:{d['id']}:{r['status']}")
                 return {"type": r["type"], "status": r["status"]}
             item = self.queue.ingest(d)
+            self._watch(item)
             self._save(item)
             self.audit.record("system", "document.checked", item.id, {"type": item.ex.get("doc_type", "invoice"), "status": item.status})
             if item.status == "approved" and self.s.setting("auto_post"):
@@ -186,14 +195,27 @@ class Service:
             payload = qbo_bill(item, self.m) if name == "quickbooks" else xero_invoice(item, self.m)
             res = self.adapters[name].call("create_bill", key=f"bill:{item.id}", payload=payload)
             item.posted_ref, item.status = res["ref"], "posted"
+            self.spend.record(self._vendor(item), abs(checks.amount_usd(item.ex, self.m)))
             item.record(p.get("by", "system"), "posted", f"{name} {res['ref']}")
             self._save(item)
             self.audit.record(p.get("by", "system"), "ledger.posted", item.id, {"ledger": name, "ref": res["ref"]})
             return res
 
+        @j.handler("digest.daily")
+        def daily(p, job):
+            d = smart.digest(self, self.today)
+            self.adapters["slack"].call("post_message", channel=self.s.setting("notify_channel"), text=d["text"])
+            self.s.put("digests", d["date"], d, status="sent")
+            return {"date": d["date"], "lines": d["text"].count("\n") + 1}
+
         @j.handler("notify")
         def notify(p, job):
             return self.adapters["slack"].call("post_message", channel=self.s.setting("notify_channel"), text=f"{p['id']}: {p['why'].replace('_', ' ')}")
+
+    def schedule_digest(self, day=None):
+        """Once a day: the key is the date, so the worker can ask every minute and it still goes out once."""
+        day = day or self.today.isoformat()
+        return self.jobs.enqueue("digest.daily", {"date": day}, key=f"digest:{day}")
 
     def _enqueue_post(self, doc_id, by="system"):
         return self.jobs.enqueue("ledger.post", {"id": doc_id, "by": by}, key=f"post:{doc_id}")
@@ -209,7 +231,7 @@ class Service:
         self.s.put("documents", item.id, {"id": item.id, "type": item.ex.get("doc_type", "invoice"), "family": "Accounts payable", "vendor": f["vendor_name"]["value"],
                                          "total": f["total"]["value"], "currency": f["currency"]["value"], "checks": [c["id"] for c in item.checks],
                                          "approver": item.approver, "posted_ref": item.posted_ref, "due": f["due_date"]["value"], "number": f["invoice_number"]["value"],
-                                         "received_at": item.doc.get("received_at"), "log": item.log, "state": self._state(item)}, status=item.status, expect_version=expect_version)
+                                         "received_at": item.doc.get("received_at"), "signals": self.signals.get(item.id), "log": item.log, "state": self._state(item)}, status=item.status, expect_version=expect_version)
 
     def _save_other(self, doc_id):
         o = self.other[doc_id]
@@ -218,7 +240,7 @@ class Service:
                                         "received_at": o["doc"].get("received_at"), "state": o}, status=o["status"])
 
     # ---------- what people do ----------
-    def act(self, who, action, doc_id, *args, expect_version=None):
+    def act(self, who, action, doc_id, *args, expect_version=None, learn=True):
         """Every person's action goes through here: permission, the rule in workflow.py, storage, audit.
         expect_version (the If-Match of the API) refuses the action if someone else saved the document first."""
         perm = {"correct": "document.correct", "correct_line": "document.correct", "override": "document.override", "approve": "document.approve",
@@ -227,9 +249,14 @@ class Service:
         if expect_version is not None and self.version(doc_id) != expect_version:
             raise Conflict(f"{doc_id} changed since you opened it (now version {self.version(doc_id)}). Reload it.")
         if action == "correct_line":
+            before = self._line_gl(doc_id, args[0])
             item = self.queue.correct_line(doc_id, who, args[0], **args[1])
+            if learn and "gl" in args[1] and args[1]["gl"] != before:
+                self.gl.learn(self._vendor(item), item.ex["lines"][args[0]]["description"], args[1]["gl"])
         else:
             item = getattr(self.queue, action)(doc_id, who, *args)
+        if action != "approve":
+            self._watch(item)
         self._save(item)
         self.audit.record(who, f"document.{action}", doc_id, {"args": [str(a) for a in args], "status": item.status}, role=u["role"])
         if item.status == "approved" and action == "approve":
@@ -264,6 +291,79 @@ class Service:
         for src in ("gmail", "drive", "upload"):
             self.jobs.enqueue("intake.poll", {"source": src})
         return self.jobs.run_due()
+
+    # ---------- what the service learns ----------
+    def _vendor(self, item):
+        f = item.ex["fields"]
+        return checks.match_vendor(f["vendor_name"]["value"], f["tax_id"]["value"], self.m)["id"]
+
+    def _watch(self, item):
+        """Spend watch: a bill far above the vendor's usual amount is not posted automatically; a manager looks first."""
+        sig = self.spend.look(self._vendor(item), abs(checks.amount_usd(item.ex, self.m)) if item.ex["fields"]["total"]["value"] is not None else None)
+        if sig is None:
+            self.signals.pop(item.id, None)
+            return
+        self.signals[item.id] = sig
+        if sig["unusual"] and item.status == "approved" and item.approved_by == "auto":
+            usd = abs(checks.amount_usd(item.ex, self.m))
+            tiers = sorted((u["limit_cents"], k) for k, u in self.m["users"].items() if u["limit_cents"] > 0)
+            item.status, item.approved_by = "needs_approval", None
+            item.approver = next((k for lim, k in tiers if usd <= lim), tiers[-1][1])
+            item.record("system", "held for a second look", sig["why"])
+            self.audit.record("system", "spend.unusual", item.id, {"ratio": sig["ratio"], "usual": sig["usual"]})
+            self.jobs.enqueue("notify", {"id": item.id, "why": "unusual_amount"}, key=f"notify:{item.id}:unusual")
+
+    def _line_gl(self, doc_id, index):
+        item = self.queue.items[doc_id]
+        _, _, vendor, po = _parts(item, self.m)
+        return gl_for(item.ex["lines"][index], vendor, po)
+
+    def gl_suggestions(self, doc_ids=None):
+        """GL accounts reviewers would most likely pick, for lines on documents still open."""
+        out = []
+        for item in self.queue.items.values():
+            if (doc_ids and item.id not in doc_ids) or item.status not in ("exception", "needs_approval"):
+                continue
+            _, vid, vendor, po = _parts(item, self.m)
+            for i, line in enumerate(item.ex["lines"]):
+                sug = self.gl.suggest(vid, line["description"], gl_for(line, vendor, po))
+                if sug:
+                    out.append({"doc": item.id, "index": i, "description": line["description"], **sug,
+                                "from_name": self.m["gl"].get(sug["from"]), "to_name": self.m["gl"][sug["gl"]]})
+        return out
+
+    def apply_gl(self, who, doc_ids=None, preview=True):
+        """Bulk-apply GL suggestions. preview=True changes nothing; applying makes one batch that can be undone."""
+        u = self.roles.require(who, "document.correct")
+        changes = self.gl_suggestions(doc_ids)
+        if preview or not changes:
+            return {"preview": True, "changes": changes}
+        done = []
+        for c in changes:
+            self.act(who, "correct_line", c["doc"], c["index"], {"gl": c["gl"]}, learn=False)
+            done.append({k: c[k] for k in ("doc", "index", "from", "gl", "description")})
+        batch = f"gl-{len(self.s.list('gl_batches')) + 1}"
+        self.s.put("gl_batches", batch, {"id": batch, "by": who, "changes": done}, status="applied")
+        self.audit.record(who, "gl.applied", batch, {"changes": len(done)}, role=u["role"])
+        return {"preview": False, "batch": batch, "changes": done}
+
+    def undo_gl(self, who, batch):
+        """Put every line in a batch back. The undo counts as a reviewer's correction, so the memory learns from it."""
+        u = self.roles.require(who, "document.correct")
+        b = self.s.get("gl_batches", batch)
+        if not b or b["_status"] != "applied":
+            raise Denied("Nothing to undo in that batch.")
+        for c in b["changes"]:
+            if self.queue.items[c["doc"]].status in ("exception", "needs_approval"):
+                self.act(who, "correct_line", c["doc"], c["index"], {"gl": c["from"]})
+        self.s.put("gl_batches", batch, {k: v for k, v in b.items() if not k.startswith("_")}, status="undone")
+        self.audit.record(who, "gl.undone", batch, role=u["role"])
+        return {"batch": batch, "undone": len(b["changes"])}
+
+    def digest(self, who="system"):
+        if who != "system":
+            self.roles.require(who, "digest.read")
+        return smart.digest(self, self.today)
 
     # ---------- finding and exporting ----------
     def _filter(self, status=None, type=None, vendor=None, q=None):

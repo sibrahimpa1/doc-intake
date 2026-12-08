@@ -238,6 +238,23 @@ def service_app(svc=None):
         need(x_user, "audit.read")
         return svc.integrations()
 
+    @app.get("/api/gl/suggestions")
+    def gl_suggestions(x_user: str = Depends(identity)):
+        need(x_user, "document.read")
+        return svc.gl_suggestions()
+
+    @app.post("/api/gl/apply")
+    def gl_apply(doc_ids: list = Body(None), preview: bool = Body(True), x_user: str = Depends(identity)):
+        return guard(svc.apply_gl, x_user, doc_ids, preview)
+
+    @app.post("/api/gl/undo/{batch}")
+    def gl_undo(batch: str, x_user: str = Depends(identity)):
+        return guard(svc.undo_gl, x_user, batch)
+
+    @app.get("/api/digest")
+    def digest(x_user: str = Depends(identity)):
+        return guard(svc.digest, x_user)
+
     @app.get("/api/keys")
     def keys(x_user: str = Depends(identity)):
         need(x_user, "settings.edit")
