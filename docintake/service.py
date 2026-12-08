@@ -459,6 +459,12 @@ class Service:
         return {"jobs": self.jobs.list(limit=400), "job_counts": self.jobs.counts(), "audit": self.audit.entries(limit=400), "audit_ok": self.audit.verify(),
                 "integrations": self.integrations(), "roles": self.roles.matrix(), "users": self.roles.users,
                 "settings": {k: self.s.setting(k) for k in DEFAULT_SETTINGS}, "documents": self.s.counts("documents"),
+                "keys": self.keys.list(), "webhooks": self.webhooks.recent(), "auth_mode": "dev" if self.allow_user_header else "keys",
+                "schema_version": self.s.schema_version(), "signals": self.signals, "gl_suggestions": self.gl_suggestions(),
+                "gl_batches": self.s.list("gl_batches"), "gl_rules": self.gl.rules(limit=400),
+                "spend": {v: {"usual": int(__import__("statistics").median(a[-12:])), "low": min(a[-12:]), "high": max(a[-12:]), "bills": len(a[-12:])}
+                          for v, a in self.spend.amounts.items() if len(a) >= 4},
+                "digest": self.s.get("digests", self.today.isoformat()),
                 "types": {t: {k: v for k, v in spec.items()} | {"fields": doctypes.fields_of(t)} for t, spec in doctypes.TYPES.items()},
                 "other": [{"id": k, "title": o["doc"]["title"], "source": o["doc"]["source"], "sender": o["doc"]["sender"], "received_at": o["doc"]["received_at"],
                            "text": o["doc"]["text"], "fields": o["doc"]["fields"], "type": o["type"], "scores": o["classified"]["scores"],
@@ -497,8 +503,24 @@ def demo_run(path=":memory:"):
     # a posting the ledger refuses for good
     svc.jobs.enqueue("ledger.post", {"id": "D-1013", "by": "system"}, key="post:D-1013")
     svc.file_other("dana", "C-203", "filed", "Lease addendum, both signed")
+    # machine access: keys for two integrations, one old key revoked
+    svc.create_key("dana", "tom", "QuickBooks payment sync")
+    svc.create_key("dana", "ivy", "Year-end audit export")
+    old = svc.create_key("dana", "maya", "Old Zapier zap")
+    svc.revoke_key("dana", old["id"])
+    # Gmail push notifications: one real, the same one again, and a forged one
+    from .platform.access import sign
+    body = b'{"id": "gmail-hist-88120", "historyId": 88120}'
+    for sig in (sign(svc.webhooks.secret, clock[0], body), sign(svc.webhooks.secret, clock[0], body), "f" * 64):
+        svc.push("gmail", clock[0], sig, body, "gmail-hist-88120")
+    tick(60)
+    # the clerk previews the learned GL coding, applies it, and the batch stays undoable
+    svc.apply_gl("maya", preview=True)
+    svc.apply_gl("maya", preview=False)
     svc.update_setting("dana", "notify_channel", "#finance-approvals")
     for _ in range(3):
         tick(200)
         svc.jobs.run_due()
+    svc.schedule_digest()
+    svc.jobs.run_due()
     return svc

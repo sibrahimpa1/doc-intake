@@ -29,6 +29,12 @@ function evaluate(it, quiet) {
   const r = R.route(it.ex, it.checks, M, Object.keys(it.overrides), it.editors.length > 0);
   it.status = r.status; it.approver = r.approver;
   it.approved_by = r.approver === "auto" ? "auto" : null;
+  const sig = (D.svc.signals || {})[it.id];  // spend watch, as service.py does it
+  if (sig && sig.unusual && it.approved_by === "auto") {
+    const usd = Math.abs(R.amountUsd(it.ex, M)), tiers = Object.entries(M.users).filter(([, u]) => u.limit_cents > 0).sort((a, b) => a[1].limit_cents - b[1].limit_cents);
+    it.status = "needs_approval"; it.approved_by = null; it.approver = (tiers.find(([, u]) => usd <= u.limit_cents) || tiers[tiers.length - 1])[0];
+    if (!it.log.some(e => e.action === "held for a second look")) log(it, "system", "held for a second look", sig.why);
+  }
   if (!quiet || before !== it.status) log(it, "system", "checked", `${STATUS[it.status]}; open: ${openChecks(it).map(c => c.id).join(", ") || "none"}`);
 }
 const openChecks = it => it.checks.filter(c => c.level !== "info" && !it.overrides[c.id]);
@@ -40,6 +46,10 @@ function fresh() {
     it.log.push({ seq: 1, who: "system", action: "received", detail: `${d.source} from ${d.sender}`, at: d.received_at.replace("T", " ") });
     it.log.push({ seq: 2, who: "model", action: "extracted", detail: "recorded extraction", at: d.received_at.replace("T", " ") });
     evaluate(it);
+    for (const b of (D.svc.gl_batches || [])) for (const c of b.changes.filter(c => c.doc === d.id)) {  // the recorded run's GL batch
+      it.ex.lines[c.index].gl = c.gl; if (!it.editors.includes(b.by)) it.editors.push(b.by);
+      log(it, b.by, "corrected", `line ${c.index + 1} gl: ${c.from} → ${c.gl} (learned coding, batch ${b.id})`); evaluate(it, true);
+    }
   }
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify({ ...S, policy: M.policy })); } catch (e) { } }
@@ -126,9 +136,9 @@ function postItem(id) {
 }
 async function postAll() { const ids = items().filter(x => x.status === "approved").map(x => x.id); let ok = 0; for (const id of ids) if (await postItem(id)) ok++; if (ok) toast(`Posted ${ok} bill${ok > 1 ? "s" : ""} to ${M.policy.ledger}.`); }
 function nextDoc(id) { const list = visible(), i = list.findIndex(x => x.id === id), n = list[i + 1] || list[i - 1]; if (n && n.id !== id && S.items[id].status !== "exception") location.hash = "doc/" + n.id; }
-function dialog(title, body, fields, ok, fn) {
-  $("#modal").innerHTML = `<div class="bg"><form class="box"><h3>${esc(title)}</h3><p class="small" style="margin:0">${esc(body)}</p>${fields.map(f => `<label>${esc(f.label)}</label>${f.area ? `<textarea rows="2" name="${f.k}"></textarea>` : `<input name="${f.k}">`}`).join("")}<div class="err"></div><div class="acts"><button type="button" class="btn" data-x>Cancel</button><button class="btn go">${esc(ok)}</button></div></form></div>`;
-  const form = $("#modal form"); form.querySelector("textarea,input").focus();
+function dialog(title, body, fields, ok, fn, extra) {
+  $("#modal").innerHTML = `<div class="bg"><form class="box"><h3>${esc(title)}</h3><p class="small" style="margin:0">${esc(body)}</p>${extra || ""}${fields.map(f => `<label>${esc(f.label)}</label>${f.area ? `<textarea rows="2" name="${f.k}"></textarea>` : `<input name="${f.k}">`}`).join("")}<div class="err"></div><div class="acts"><button type="button" class="btn" data-x>Cancel</button><button class="btn go">${esc(ok)}</button></div></form></div>`;
+  const form = $("#modal form"); (form.querySelector("textarea,input") || form.querySelector(".go")).focus();
   form.querySelector("[data-x]").onclick = closeModal;
   form.onsubmit = e => { e.preventDefault(); const v = {}; fields.forEach(f => v[f.k] = form.elements[f.k].value); const err = fn(v); if (err) form.querySelector(".err").textContent = err; else closeModal(); };
 }
@@ -192,6 +202,11 @@ function desk(id) {
     const blocked = R.NO_OVERRIDE.includes(c.id);
     return `<div class="prob ${c.level === "block" ? "" : c.level}"><b>${esc(c.title)}</b>${esc(c.detail)}${canAct ? `<div class="acts">${c.field && !c.field.startsWith("line") ? `<button class="link" data-goto="${c.field}">Show it</button>` : ""}${blocked ? `<span class="small">${esc(CHECK_HELP[c.id] || "")}</span>` : `<button class="link" data-over="${c.id}">Override…</button>`}</div>` : ""}</div>`;
   }).join("") || `<div class="prob done"><b>All checks passed</b>Vendor, bank, duplicates, arithmetic, dates${it.ex.fields.po_number.value ? " and the three-way PO match" : ""} are clean.</div>`;
+  const sig = (D.svc.signals || {})[id];
+  const watch = sig ? `<div class="prob ${sig.unusual ? "warn" : "info"}"><b>Spend watch${sig.unusual ? ": unusual amount" : ""}</b>${esc(sig.why)}. Usual range ${R.fmt(sig.low)} to ${R.fmt(sig.high)} over ${sig.bills} bills.${sig.unusual && it.approved_by !== "auto" && it.status === "needs_approval" ? " Not posted automatically; a manager approves it first." : ""}</div>` : "";
+  const sugs = (D.svc.gl_suggestions || []).concat((D.svc.gl_batches || []).flatMap(b => b.changes.map(c => ({ ...c, words: [], batch: b.id }))))
+    .filter(g => g.doc === id && (it.ex.lines[g.index] || {}).gl !== g.gl && ["exception", "needs_approval"].includes(it.status));
+  const glCards = sugs.map(g => `<div class="prob info"><b>Suggested GL for line ${g.index + 1}</b>“${esc(g.description)}”: reviewers coded lines like this to <b>${g.gl} ${esc(M.gl[g.gl])}</b>, not ${g.from} ${esc(M.gl[g.from])}${g.words.length ? ` (the word “${esc(g.words[0])}”, ${Math.round(g.share * 100)}% of the time)` : ""}.<div class="acts"><button class="link" data-glsug="${g.index}:${g.gl}">Use ${g.gl}</button></div></div>`).join("");
   const fieldRows = FIELDS.map(([k, label]) => {
     const f = it.ex.fields[k], isM = R.MONEY.includes(k), v = isM ? cents(f.value) : f.value ?? "";
     const conf = badFields.has(k) ? "no" : (f.confidence ?? 1) < M.policy.confidence_floor ? "lo" : "";
@@ -216,7 +231,7 @@ function desk(id) {
   const logRows = it.log.map(e => `<div><span class="mute">${esc(e.who === "system" || e.who === "model" ? e.who : M.users[e.who]?.name.split(" ")[0] || e.who)}</span><span>${esc(e.action)}${e.detail ? ": " + esc(e.detail) : ""}</span></div>`).join("");
   return `<div class="desk">${tray(id)}<section class="stage ${capture ? "capture" : ""}" aria-label="Document"><div class="stagebar"><span><b>${esc(doc.file)}</b> · ${esc(doc.source)} · ${esc(doc.sender)} · received ${esc(doc.received_at.replace("T", " "))}</span><span>${capture ? `<b style="color:var(--amber)">Click the word on the page for “${esc(FIELDS.find(x => x[0] === capture)[1])}”. Shift-click adds words.</b>` : '<span class="mute">Click a field, then click the value on the page</span>'} <a href="pdf/${esc(doc.file)}" target="_blank" rel="noopener">Open PDF</a></span></div>${doc.pages.map((_, i) => pageSvg(it, doc, i)).join("")}</section>
   <section class="sheet" aria-label="Coding sheet"><div class="sheethead"><span class="badge b-${it.status}">${STATUS[it.status]}</span> <span class="small mute">${id} · ${esc(it.ex.doc_type.replace("_", " "))}</span><h1>${esc(it.ex.fields.vendor_name.value)}</h1><span class="num">${amt(it.ex.fields.total.value, cur)}</span>${cur !== "USD" ? ` <span class="small mute">≈ ${R.fmt(R.amountUsd(it.ex, M), "USD")}</span>` : ""} <span class="small mute">· due ${shortDate(it.ex.fields.due_date.value)}${v ? ` · net ${v.terms}` : ""}</span></div>
-  <div class="sheetbody">${probs}<h2>Header</h2>${fieldRows}<h2>Lines and coding</h2><table class="lines"><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Unit</th><th class="r">Amount</th><th>GL</th></tr></thead><tbody>${lines}</tbody></table>${match3}<h2>History</h2><div class="log">${logRows}</div></div><div class="foot">${foot}</div></section></div>`;
+  <div class="sheetbody">${probs}${watch}${glCards}<h2>Header</h2>${fieldRows}<h2>Lines and coding</h2><table class="lines"><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Unit</th><th class="r">Amount</th><th>GL</th></tr></thead><tbody>${lines}</tbody></table>${match3}<h2>History</h2><div class="log">${logRows}</div></div><div class="foot">${foot}</div></section></div>`;
 }
 
 /* ---------- ledger ---------- */

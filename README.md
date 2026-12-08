@@ -45,7 +45,19 @@ Gmail · Google Drive · upload ──▶ intake.poll ──▶ document.process
 - **Audit log.** Append-only and hash-chained: editing any past entry breaks the chain from that point, and the admin view shows the check.
 - **Roles.** AP clerk, AP manager, Controller and Auditor, enforced on every API call.
 - **Integrations.** Gmail, Google Drive, QuickBooks Online, Xero, Slack and Claude each sit behind an adapter. The demo uses mocks that record calls and can be told to fail; with the client's credentials and `PRODUCT_LIVE=1` the live client is used.
-- **Operations view.** Jobs, retries and dead work, integrations, the audit log, the roles matrix, settings and structured JSON logs.
+- **Restarts lose nothing.** The whole review state (corrections, overrides, who changed what) is saved with each document and the queue is rebuilt on start. Actions take an `If-Match` version, so two reviewers can't overwrite each other.
+- **Access.** People come in through SSO (the `X-User` header stands in for it in development); scripts and integrations use API keys that act as one user, are stored only as a hash and can be revoked. `DOCINTAKE_AUTH=keys` turns the header off. Each caller has a rate limit (429 with `Retry-After`).
+- **Push intake.** Gmail and Drive push notifications arrive at `/api/webhooks/{gmail,drive}`, signed with HMAC-SHA256, accepted within five minutes and once per event id.
+- **Lists and exports.** Paging, search and filters by status, type and vendor; CSV exports of documents and of the audit log, each export audited.
+- **Migrations.** Ordered and versioned, each in one transaction; an older database upgrades on start.
+- **Worker.** `python -m docintake worker` runs next to the API on the same database: intake polls, due jobs and the morning digest.
+- **Operations view.** Jobs, retries and dead work, what the service learned, the morning digest, API keys and webhooks, integrations, the audit log, the roles matrix, settings and structured JSON logs.
+
+## What it learns
+
+- **Spend watch.** Each vendor's usual bill comes from twelve months of ledger history plus what has been posted since. A bill at least 2.5 times the usual amount and $1,000 above it is not posted automatically, even when every check passes; a manager approves it first. In the demo, an electric bill nearly three times the usual is held this way.
+- **GL coding from reviewers.** When a reviewer recodes a line, the words on it are remembered per vendor, and a correction counts double. A suggestion comes from the line's most telling word, only when that word went to one account at least 80% of the time. The clerk previews the batch, applies it and can undo it; the undo is learned too.
+- **Morning digest.** Once a day the worker posts a summary to Slack: what waits and for whom, what is due within a week, problems older than three days, unusual amounts, contract renewals and jobs that need a person. Every number is counted from the database.
 
 The demo's Operations page is a recorded run of this service: two intake polls, a QuickBooks outage that recovers on retry, approvals, a webhook sent twice, a refused posting and a settings change.
 
@@ -86,7 +98,8 @@ Who can do what is enforced in code:
 ## Run it
 
 ```bash
-docker compose up                  # the service on :8000 with a SQLite volume; try GET /api/health
+docker compose up                  # the API on :8000 and the worker, sharing a SQLite volume; try GET /api/health
+python -m docintake worker --once  # one worker pass: intake, due jobs, the digest
 
 python -m docintake demo           # run the mailbox through the checks, print the scorecard, build site/
 python -m docintake doc D-1018     # one document: what was read and what the checks said
@@ -102,7 +115,7 @@ python -m docintake extract invoice.pdf
 DOCINTAKE_LIVE=1 uvicorn docintake.api:app --port 8000   # upload, queue, review and post over HTTP
 ```
 
-To post for real, set `QBO_ACCESS_TOKEN` and `QBO_REALM_ID` and use `LiveLedger`, which targets the QuickBooks sandbox by default. The `X-User` header stands in for your SSO, so put a real identity provider in front before going live.
+To post for real, set `QBO_ACCESS_TOKEN` and `QBO_REALM_ID` and use `LiveLedger`, which targets the QuickBooks sandbox by default. `.env.example` lists every variable. Before going live, put a real identity provider in front and set `DOCINTAKE_AUTH=keys`.
 
 | Path | Role |
 |---|---|
@@ -113,10 +126,12 @@ To post for real, set `QBO_ACCESS_TOKEN` and `QBO_REALM_ID` and use `LiveLedger`
 | `docintake/evals.py` | Scores the pipeline against hand-set truth |
 | `docintake/doctypes.py` | Document types: signals, fields, checks and routes for POs, contracts and W-9s |
 | `docintake/service.py` | Intake, jobs, storage, audit and integrations wired together |
-| `docintake/platform/` | Store, jobs, audit log, roles, structured logs, adapters |
+| `docintake/smart.py` | Spend watch, GL memory and the morning digest |
+| `docintake/platform/` | Store with migrations, jobs, audit log, roles, API keys, rate limits, signed webhooks, structured logs, adapters |
 | `docintake/api.py` | FastAPI: the review actions and the `/api` service routes |
 | `docintake/web/` | The review desk |
 | `data/make_corpus.py` | Generates the vendor file, POs and invoices as real PDFs |
+| `data/make_history.py` | Twelve months of synthetic ledger history, with reviewers' recodings |
 
 ## Design choices
 

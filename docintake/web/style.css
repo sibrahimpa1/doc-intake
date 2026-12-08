@@ -42,3 +42,6 @@ pre{background:var(--desk);padding:10px;overflow:auto;max-height:420px;font:11.5
 .subtabs{display:flex;gap:4px;border-bottom:1px solid var(--ink);margin:16px 0 12px}.subtabs a{padding:6px 12px;text-decoration:none;color:var(--ink2);border:1px solid transparent;border-bottom:0;border-radius:6px 6px 0 0;font-weight:600;font-size:13px}.subtabs a.on{background:var(--paper);border-color:var(--ink);color:var(--ink);margin-bottom:-1px}
 .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.card{border:1px solid var(--rule);background:var(--paper);color:#1d2a30;border-radius:6px;padding:12px;display:grid;gap:5px}.card b{font-family:var(--serif);font-size:15px}.card .badge{justify-self:start}
 code{font:11.5px var(--mono);background:var(--desk);padding:0 4px;border-radius:3px}.btn[disabled]{opacity:.45;cursor:not-allowed}
+.slack{border:1px solid var(--rule);border-left:4px solid var(--green);background:var(--sheet);border-radius:6px;padding:12px 16px;font:14px/1.6 var(--sans);max-width:760px}.slackhead{margin-bottom:4px}
+.newkey{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}.newkey input{flex:1;min-width:200px}
+@media (max-width:900px){.subtabs{overflow-x:auto;flex-wrap:nowrap}.subtabs a{white-space:nowrap}.cards{grid-template-columns:1fr}.ledgerpage table{display:block;overflow-x:auto}}
