@@ -15,7 +15,7 @@ from .ledger import SandboxLedger
 from .workflow import Denied, Queue
 
 try:
-    from fastapi import Body, FastAPI, Header, HTTPException, UploadFile
+    from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, UploadFile
 except ImportError:  # pragma: no cover
     FastAPI = None
 
@@ -139,6 +139,16 @@ def service_app(svc=None):
     def need(user, perm):
         guard(svc.roles.require, user, perm)
 
+    def identity(x_api_key: str = Header(None), x_user: str = Header(None)):
+        """Who is calling: an API key (scripts, integrations) or, in development, the X-User header that stands in for SSO."""
+        who = svc.keys.verify(x_api_key) if x_api_key else (x_user if svc.allow_user_header else None)
+        if not who:
+            raise HTTPException(401, "Send a valid X-API-Key." if x_api_key or not svc.allow_user_header else "Send X-API-Key or X-User.")
+        wait = svc.limits.take(who)
+        if wait:
+            raise HTTPException(429, f"Too many requests; try again in {wait} s.", headers={"Retry-After": str(max(1, int(wait + 0.999)))})
+        return who
+
     @app.get("/api/health")
     def health():
         return {"ok": True, "jobs": svc.jobs.counts(), "audit": svc.audit.verify()}
@@ -148,12 +158,12 @@ def service_app(svc=None):
         return svc.snapshot()["types"]
 
     @app.get("/api/documents")
-    def documents(status: str = None, x_user: str = Header(...)):
+    def documents(status: str = None, x_user: str = Depends(identity)):
         need(x_user, "document.read")
         return svc.s.list("documents", status)
 
     @app.get("/api/documents/{doc_id}")
-    def document(doc_id: str, x_user: str = Header(...)):
+    def document(doc_id: str, x_user: str = Depends(identity)):
         need(x_user, "document.read")
         d = svc.s.get("documents", doc_id)
         if not d:
@@ -161,7 +171,7 @@ def service_app(svc=None):
         return d
 
     @app.post("/api/documents/{doc_id}/{action}")
-    def document_action(doc_id: str, action: str, body: dict = Body({}), x_user: str = Header(...), if_match: int = Header(None)):
+    def document_action(doc_id: str, action: str, body: dict = Body({}), x_user: str = Depends(identity), if_match: int = Header(None)):
         if action == "post":
             return guard(svc.post, x_user, doc_id)
         if action == "correct_line":
@@ -177,21 +187,21 @@ def service_app(svc=None):
         return view(item, True)
 
     @app.post("/api/intake/run")
-    def intake(x_user: str = Header(...)):
+    def intake(x_user: str = Depends(identity)):
         return guard(svc.run_intake, x_user)
 
     @app.get("/api/jobs")
-    def jobs(status: str = None, x_user: str = Header(...)):
+    def jobs(status: str = None, x_user: str = Depends(identity)):
         need(x_user, "audit.read")
         return {"counts": svc.jobs.counts(), "jobs": svc.jobs.list(status)}
 
     @app.post("/api/jobs/run")
-    def run_jobs(x_user: str = Header(...)):
+    def run_jobs(x_user: str = Depends(identity)):
         need(x_user, "jobs.manage")
         return svc.jobs.run_due()
 
     @app.post("/api/jobs/{job_id}/{what}")
-    def job_action(job_id: int, what: str, x_user: str = Header(...)):
+    def job_action(job_id: int, what: str, x_user: str = Depends(identity)):
         need(x_user, "jobs.manage")
         if what not in ("retry", "drop"):
             raise HTTPException(404, "retry or drop")
@@ -199,27 +209,58 @@ def service_app(svc=None):
         return svc.jobs.get(job_id)
 
     @app.get("/api/audit")
-    def audit(target: str = None, x_user: str = Header(...)):
+    def audit(target: str = None, x_user: str = Depends(identity)):
         need(x_user, "audit.read")
         return {"verify": svc.audit.verify(), "entries": svc.audit.entries(target)}
 
     @app.get("/api/settings")
-    def settings(x_user: str = Header(...)):
+    def settings(x_user: str = Depends(identity)):
         need(x_user, "document.read")
         return svc.snapshot()["settings"]
 
     @app.put("/api/settings/{key}")
-    def set_setting(key: str, value=Body(..., embed=True), x_user: str = Header(...)):
+    def set_setting(key: str, value=Body(..., embed=True), x_user: str = Depends(identity)):
         guard(svc.update_setting, x_user, key, value)
         return {key: svc.s.setting(key)}
 
     @app.get("/api/integrations")
-    def integrations(x_user: str = Header(...)):
+    def integrations(x_user: str = Depends(identity)):
         need(x_user, "audit.read")
         return svc.integrations()
 
+    @app.get("/api/keys")
+    def keys(x_user: str = Depends(identity)):
+        need(x_user, "settings.edit")
+        return svc.keys.list()
+
+    @app.post("/api/keys")
+    def new_key(user: str = Body(...), label: str = Body(...), x_user: str = Depends(identity)):
+        return guard(svc.create_key, x_user, user, label)
+
+    @app.delete("/api/keys/{key_id}")
+    def revoke_key(key_id: int, x_user: str = Depends(identity)):
+        guard(svc.revoke_key, x_user, key_id)
+        return {"revoked": key_id}
+
+    @app.post("/api/webhooks/{source}")
+    async def webhook(source: str, request: Request, x_docket_timestamp: str = Header(None), x_docket_signature: str = Header(None)):
+        body = await request.body()
+        try:
+            event = __import__("json").loads(body or b"{}").get("id")
+        except ValueError:
+            event = None
+        r = guard(svc.push, source, x_docket_timestamp, x_docket_signature, body, event)
+        if r["outcome"] == "rejected":
+            raise HTTPException(401, r["reason"])
+        return r
+
+    @app.get("/api/webhooks")
+    def webhook_log(x_user: str = Depends(identity)):
+        need(x_user, "audit.read")
+        return svc.webhooks.recent()
+
     @app.get("/api/logs")
-    def logs(x_user: str = Header(...)):
+    def logs(x_user: str = Depends(identity)):
         need(x_user, "jobs.manage")
         return list(RECENT)[-200:]
 

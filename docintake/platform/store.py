@@ -7,24 +7,41 @@ import sqlite3
 import threading
 import time
 
-SCHEMA = [
-    """CREATE TABLE IF NOT EXISTS records (
-        collection TEXT NOT NULL, id TEXT NOT NULL, status TEXT, data TEXT NOT NULL,
-        version INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL, updated_at REAL NOT NULL,
-        PRIMARY KEY (collection, id))""",
-    "CREATE INDEX IF NOT EXISTS records_status ON records (collection, status)",
-    """CREATE TABLE IF NOT EXISTS jobs (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload TEXT NOT NULL,
-        idempotency_key TEXT UNIQUE, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
-        max_attempts INTEGER NOT NULL DEFAULT 4, run_after REAL NOT NULL, last_error TEXT,
-        result TEXT, created_at REAL NOT NULL, finished_at REAL)""",
-    "CREATE INDEX IF NOT EXISTS jobs_due ON jobs (status, run_after)",
-    """CREATE TABLE IF NOT EXISTS audit (
-        seq INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, actor TEXT NOT NULL, role TEXT,
-        action TEXT NOT NULL, target TEXT, detail TEXT, prev_hash TEXT NOT NULL, hash TEXT NOT NULL)""",
-    "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at REAL NOT NULL)",
-    "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)",
+MIGRATIONS = [
+    # (version, statements). Append new versions; never edit an applied one. Each version runs in one transaction.
+    (1, [
+        """CREATE TABLE IF NOT EXISTS records (
+            collection TEXT NOT NULL, id TEXT NOT NULL, status TEXT, data TEXT NOT NULL,
+            version INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL, updated_at REAL NOT NULL,
+            PRIMARY KEY (collection, id))""",
+        "CREATE INDEX IF NOT EXISTS records_status ON records (collection, status)",
+        """CREATE TABLE IF NOT EXISTS jobs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, payload TEXT NOT NULL,
+            idempotency_key TEXT UNIQUE, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+            max_attempts INTEGER NOT NULL DEFAULT 4, run_after REAL NOT NULL, last_error TEXT,
+            result TEXT, created_at REAL NOT NULL, finished_at REAL)""",
+        "CREATE INDEX IF NOT EXISTS jobs_due ON jobs (status, run_after)",
+        """CREATE TABLE IF NOT EXISTS audit (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, actor TEXT NOT NULL, role TEXT,
+            action TEXT NOT NULL, target TEXT, detail TEXT, prev_hash TEXT NOT NULL, hash TEXT NOT NULL)""",
+        "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at REAL NOT NULL)",
+    ]),
+    (2, [  # machine access and push intake
+        """CREATE TABLE IF NOT EXISTS api_keys (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, prefix TEXT NOT NULL, hash TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL,
+            label TEXT NOT NULL, created_by TEXT NOT NULL, created_at REAL NOT NULL, last_used_at REAL, revoked_at REAL)""",
+        """CREATE TABLE IF NOT EXISTS webhook_events (
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, source TEXT NOT NULL, event_id TEXT,
+            outcome TEXT NOT NULL, reason TEXT)""",
+        "CREATE UNIQUE INDEX IF NOT EXISTS webhook_once ON webhook_events (source, event_id) WHERE outcome='accepted'",
+    ]),
+    (3, [  # what the service learns from reviewers
+        """CREATE TABLE IF NOT EXISTS gl_memory (
+            vendor TEXT NOT NULL, token TEXT NOT NULL, gl TEXT NOT NULL, weight INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (vendor, token, gl))""",
+    ]),
 ]
+SCHEMA_VERSION = MIGRATIONS[-1][0]
 
 
 class Conflict(Exception):
@@ -42,11 +59,28 @@ class Store:
         self.migrate()
 
     def migrate(self):
+        """Apply every migration newer than the database, in order, each in its own transaction."""
         with self.lock:
-            for sql in SCHEMA:
-                self.db.execute(sql)
-            if not self.db.execute("SELECT 1 FROM schema_version").fetchone():
-                self.db.execute("INSERT INTO schema_version VALUES (?)", (len(SCHEMA),))
+            self.db.execute("CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY, applied_at REAL NOT NULL)")
+            done = {r[0] for r in self.db.execute("SELECT version FROM migrations")}
+            applied = []
+            for version, statements in MIGRATIONS:
+                if version in done:
+                    continue
+                self.db.execute("BEGIN")
+                try:
+                    for sql in statements:
+                        self.db.execute(sql)
+                    self.db.execute("INSERT INTO migrations VALUES (?,?)", (version, self.clock()))
+                    self.db.execute("COMMIT")
+                except Exception:
+                    self.db.execute("ROLLBACK")
+                    raise
+                applied.append(version)
+            return applied
+
+    def schema_version(self):
+        return self.x("SELECT MAX(version) FROM migrations").fetchone()[0]
 
     def x(self, sql, args=()):
         with self.lock:

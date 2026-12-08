@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from datetime import date
 from pathlib import Path
 
 from . import doctypes
 from .data import ROOT, ReplayExtractor, corpus, master
 from .ledger import qbo_bill, xero_invoice
+from .platform.access import ApiKeys, RateLimit, Webhooks
 from .platform.adapters import Mock
 from .platform.audit import Audit
 from .platform.auth import Forbidden, Roles
@@ -37,7 +39,7 @@ PERMISSIONS = {
     "audit.read": ["AP manager", "Controller", "Auditor"],
 }
 
-DEFAULT_SETTINGS = {"ledger": "quickbooks", "auto_post": True, "notify_channel": "#ap-approvals", "retention_days": 2555,
+DEFAULT_SETTINGS = {"ledger": "quickbooks", "auto_post": True, "notify_channel": "#ap-approvals", "retention_days": 2555, "rate_limit_per_minute": 120,
                     "intake_sources": ["email:ap@alderfinch.example", "email:vendors@alderfinch.example", "drive:/Legal/Inbox", "drive:/Vendors/Onboarding"]}
 
 
@@ -95,11 +97,15 @@ class Service:
             "slack": Mock("Slack notifications"),
             "claude": Mock("Claude extraction (replayed)"),
         }
+        self.keys = ApiKeys(self.s, self.roles)
+        self.webhooks = Webhooks(self.s, os.environ.get("DOCINTAKE_WEBHOOK_SECRET", "dev-webhook-secret"))
+        self.allow_user_header = os.environ.get("DOCINTAKE_AUTH", "dev") != "keys"
         self.queue = Queue(self.m, extractor or ReplayExtractor(), None)
         self.other = {}
         for k, v in DEFAULT_SETTINGS.items():
             if self.s.setting(k) is None:
                 self.s.set_setting(k, v)
+        self.limits = RateLimit(self.s.clock, self.s.setting("rate_limit_per_minute"))
         self._handlers()
         self.restore()
 
@@ -259,12 +265,43 @@ class Service:
             self.jobs.enqueue("intake.poll", {"source": src})
         return self.jobs.run_due()
 
+    # ---------- machine access ----------
+    def create_key(self, who, user_id, label):
+        u = self.roles.require(who, "settings.edit")
+        if not (label or "").strip():
+            raise Denied("Name the key after what uses it, so it can be revoked later.")
+        k = self.keys.create(user_id, label.strip(), who)
+        self.audit.record(who, "apikey.created", f"key:{k['id']}", {"acts_as": user_id, "label": label}, role=u["role"])
+        return k
+
+    def revoke_key(self, who, key_id):
+        u = self.roles.require(who, "settings.edit")
+        if not self.keys.revoke(key_id):
+            raise KeyError(key_id)
+        self.audit.record(who, "apikey.revoked", f"key:{key_id}", role=u["role"])
+
+    def push(self, source, timestamp, signature, body, event_id):
+        """A push notification from Gmail or Drive: verified, once per event, then an intake poll for that source."""
+        if source not in ("gmail", "drive"):
+            raise KeyError(source)
+        outcome, reason = self.webhooks.check(source, timestamp, signature, body, event_id)
+        if outcome == "accepted":
+            job = self.jobs.enqueue("intake.poll", {"source": source}, key=f"push:{source}:{event_id}")
+            return {"outcome": outcome, "job": job["id"]}
+        if outcome == "rejected":
+            self.audit.record("system", "webhook.rejected", source, {"event": event_id, "why": reason})
+        return {"outcome": outcome, "reason": reason}
+
     def update_setting(self, who, key, value):
         u = self.roles.require(who, "settings.edit")
         if key not in DEFAULT_SETTINGS:
             raise Denied(f"No setting called {key}.")
         if key == "ledger" and value not in ("quickbooks", "xero"):
             raise Denied("Pick quickbooks or xero.")
+        if key == "rate_limit_per_minute":
+            if not isinstance(value, int) or not 10 <= value <= 10000:
+                raise Denied("Pick a whole number between 10 and 10,000.")
+            self.limits.per_minute = value
         old = self.s.setting(key)
         self.s.set_setting(key, value)
         self.audit.record(who, "settings.changed", key, {"from": old, "to": value}, role=u["role"])
