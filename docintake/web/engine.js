@@ -481,7 +481,7 @@
       });
     }
     cashNow() {
-      const c = this.s.cash, going = Object.values(this.s.runs).filter(r => ["prepared", "released"].includes(r.status)).map(r => ({ date: r.date > c.as_of ? r.date : c.as_of, label: r.id, cents: -r.total }));
+      const c = this.s.cash, going = Object.values(this.s.runs).filter(r => ["prepared", "released"].includes(r.status) || (r.status === "paid" && r.date >= c.as_of)).map(r => ({ date: r.date > c.as_of ? r.date : c.as_of, label: r.id, cents: -r.total }));
       return { as_of: c.as_of, balance_cents: c.balance_cents + going.filter(g => g.date <= c.as_of).reduce((a, g) => a + g.cents, 0), flows: c.flows.concat(going.filter(g => g.date > c.as_of)) };
     }
     plan(buffer, pins, discounts) { return plan(this.openBills(), this.cashNow(), this.m.policy, buffer, pins, discounts); }

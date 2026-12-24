@@ -226,8 +226,9 @@ class Payments:
         return out
 
     def cash_now(self):
-        """The forecast less what is already on its way to the bank."""
-        going = [{"date": max(r["date"], self.cash["as_of"]), "label": r["id"], "cents": -r["total"]} for r in self.runs.values() if r["status"] in ("prepared", "released")]
+        """The forecast less every run the bank balance doesn't include yet. Paid runs count until the balance is newer."""
+        going = [{"date": max(r["date"], self.cash["as_of"]), "label": r["id"], "cents": -r["total"]} for r in self.runs.values()
+                 if r["status"] in ("prepared", "released") or r["status"] == "paid" and r["date"] >= self.cash["as_of"]]
         now = sum(g["cents"] for g in going if g["date"] <= self.cash["as_of"])
         return {"as_of": self.cash["as_of"], "balance_cents": self.cash["balance_cents"] + now, "flows": self.cash["flows"] + [g for g in going if g["date"] > self.cash["as_of"]]}
 

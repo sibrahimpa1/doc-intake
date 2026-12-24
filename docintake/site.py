@@ -1,23 +1,30 @@
 """Builds the live demo: one self-contained HTML file with inline CSS, JS and the synthetic data."""
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import shutil
 from pathlib import Path
 
-from .data import ROOT, master
+from .data import ROOT, master, payables
 
 WEB = Path(__file__).parent / "web"
+SCRIPTS = ("rules.js", "engine.js", "app.js", "desk.js", "books.js", "admin.js")
 KEEP = ("id", "title", "file", "sha256", "received_at", "source", "sender", "pages")
 
 
 def build(queue, score: dict, out: Path, svc=None) -> Path:
     docs = [{**{k: i.doc[k] for k in KEEP}, "raw": i.raw} for i in queue.items.values()]
-    data = json.dumps({"master": master(), "docs": docs, "score": score, "svc": ops_payload(svc)}, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+    js = "\n".join((WEB / name).read_text(encoding="utf-8") for name in SCRIPTS)
+    data = json.dumps({"master": master(), "docs": docs, "payables": payables(), "score": score, "svc": ops_payload(svc)}, ensure_ascii=False, separators=(",", ":"))
+    build_id = hashlib.sha256((js + json.dumps([master(), docs, payables()], sort_keys=True)).encode()).hexdigest()[:12]  # a saved session is only good for the same code and data
+    data = (data[:-1] + f',"build":"{build_id}"}}').replace("<", "\\u003c")
+    # only this script runs, nothing is loaded from elsewhere and nothing is sent anywhere
+    csp = f"default-src 'none'; script-src 'sha256-{base64.b64encode(hashlib.sha256(js.encode()).digest()).decode()}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
     html = (WEB / "index.html").read_text(encoding="utf-8")
-    for mark, name in (("/*__CSS__*/", "style.css"), ("/*__RULES__*/", "rules.js"), ("/*__APP__*/", "app.js"), ("/*__OPS__*/", "ops.js")):
-        html = html.replace(mark, (WEB / name).read_text(encoding="utf-8"))
-    html = html.replace("/*__DATA__*/null", data)
+    for mark, text in (("/*__CSP__*/", csp), ("/*__CSS__*/", (WEB / "style.css").read_text(encoding="utf-8")), ("/*__JS__*/", js), ("/*__DATA__*/", data)):
+        html = html.replace(mark, text, 1)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(html, encoding="utf-8")
     pdfs = out.parent / "pdf"

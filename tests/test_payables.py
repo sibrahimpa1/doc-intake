@@ -282,6 +282,11 @@ def test_prepared_money_counts_against_the_forecast(pay):
     before = pay.cash_now()["balance_cents"]
     r = pay.prepare("maya", "2026-11-20", ["B-2204"])
     assert pay.cash_now()["balance_cents"] == before - r["total"]
+    pay.release("tom", r["id"])
+    pay.confirm("maya", r["id"], "BK-1")  # paid, but the balance is from this morning
+    assert pay.cash_now()["balance_cents"] == before - r["total"]
+    pay.cash["as_of"] = "2026-11-23"  # a newer balance already includes it
+    assert pay.cash_now()["balance_cents"] == before
 
 
 def test_the_bank_file_is_a_valid_ach_file(q, pay):

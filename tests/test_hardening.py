@@ -304,3 +304,22 @@ def test_importing_the_api_builds_no_service_and_logs_are_written_once(tmp_path)
     code = ("import io, os, logging; from docintake.platform import logs; import docintake.api as a; assert 'service' not in vars(a);"
             "s = io.StringIO(); logs.setup(stream=s); logs.setup(stream=s); logging.getLogger('worker').info('once'); assert s.getvalue().count('once') == 1, s.getvalue()")
     subprocess.run([sys.executable, "-c", code], check=True, env={**os.environ, "DOCINTAKE_DB": str(tmp_path / "x.db")}, cwd=str(Path(__file__).parent.parent))
+
+
+def test_the_page_runs_only_its_own_script(tmp_path):
+    """The content policy names the hash of the one script; there is no inline handler a document's text could become."""
+    import base64
+    import hashlib
+    import re
+
+    from docintake.evals import score
+    from docintake.site import build
+    from docintake.service import demo_run
+
+    q = run_queue()
+    q.items["D-1001"].raw["fields"]["vendor_name"]["value"] = "</script><script>alert(1)</script>"
+    page = build(q, score(q), tmp_path / "index.html", demo_run()).read_text(encoding="utf-8")
+    scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
+    assert len(scripts) == 1 and "sha256-" + base64.b64encode(hashlib.sha256(scripts[0].encode()).digest()).decode() in page
+    assert "alert(1)</script>" not in page and "default-src 'none'" in page and "unsafe-eval" not in page
+    assert not re.search(r"\son(click|load|error|change)\s*=", scripts[0])

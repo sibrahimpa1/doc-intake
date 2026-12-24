@@ -1,161 +1,80 @@
-# Docket: AI document processing with a review queue and accounting sync
+# Docket
 
-Docket reads the business documents that arrive by email, in Google Drive folders or by upload: invoices, credit notes, statements, receipts, purchase orders, contracts and W-9 tax forms. Code recognises each document's type from the page, a model extracts the fields and quotes where it found each value, and type-specific checks written in code decide what happens next. Clean invoices post to QuickBooks or Xero, contracts go to the register with their renewal deadlines, tax forms to the vendor file, and anything doubtful waits on a review desk with the source page beside the fields. It runs as a service: an API over a SQLite database, background jobs with retries and idempotency keys, roles, a hash-chained audit log and an adapter per integration.
+Accounts payable from the inbox to the bank file. Docket reads invoices, checks them, puts the doubtful ones on a review desk, posts the rest to QuickBooks or Xero, and plans what to pay and when. It also reads contracts, W-9s and purchase orders.
 
-**Live demo: https://sibrahimpa1.github.io/doc-intake/**
-
-The demo runs on a synthetic mailbox with recorded model output, so it needs no API key. Try this: open a [misread total](https://sibrahimpa1.github.io/doc-intake/#doc/D-1035), click the right number on the page, switch to Tom and approve it, then post it from the Ledger.
+**Live demo: https://sibrahimpa1.github.io/doc-intake/** (made-up company, synthetic documents, recorded model output)
 
 ![The review desk](docs/screenshots/desk.png)
 
-## What it catches
+## What it does
 
-| Area | Checks |
-|---|---|
-| The model | A value that isn't on the page, doesn't match what's printed, or was read with low confidence |
-| Payment fraud | Changed bank details, look-alike vendors, unknown vendors, instructions hidden in a PDF |
-| Duplicates | The same file, the same invoice with a retyped number, the same amount within a week |
-| Arithmetic and tax | Line totals, subtotal, grand total, sales tax against the vendor's rate |
-| Three-way match | Missing, unknown, closed or wrong-vendor POs, price above tolerance, billed more than received |
-| Dates and currency | Closed periods, future dates, due before issued, terms that differ, wrong currency |
-| Not a bill | Statements, order confirmations and receipts are filed instead of paid |
+**Checks every document.** The model quotes where it read each value; code compares the quote with the page. Then: duplicates, look-alike and blocked vendors, changed bank accounts, arithmetic and tax, three-way match, closed periods, currency, bills split to stay under the approval limit, text on the page aimed at an AI. Each problem comes with the fixes that would solve it. A corrected value is offered only after the rules have been run on the result.
 
-## Document types
+**Handles bank changes as cases.** An invoice can't change where money goes. One person calls the number in the vendor file, a second person decides, and the first payment to a new account waits a few days. The vendor isn't paid while the case is open, and a refused account stays refused on every later document.
 
-| Type | Recognised by | Checked for | Goes to |
-|---|---|---|---|
-| Invoice, credit note | the page text and the AP extraction | everything in the table above | QuickBooks or Xero, by approval limit |
-| Statement, order confirmation, card receipt | the same | not a bill | filed or expenses |
-| Purchase order | "purchase order", "requested by", "ship to" | lines that don't add up, unknown vendor, above the self-approval limit | PO register |
-| Contract | "agreement", "term", "governing law", "liability" | unsigned, renewal deadline soon or missed, liability cap below policy, governing law | contract register and renewal calendar |
-| W-9 tax form | "Form W-9", "taxpayer identification" | TIN format, a look-alike of a known vendor, TIN that differs from the vendor file, unsigned | vendor file, onboarding for new vendors |
+![A bank change](docs/screenshots/bank-change.png)
 
-Each type is one entry in `docintake/doctypes.py` with its signals, fields, checks and route. A document with no clear type goes to a person instead of being guessed.
+**Deals with partial deliveries.** Pay for what arrived at the agreed price, with a debit note for the rest, or let the bill wait. It goes back through the checks when the delivery is recorded.
 
-## The service
+**Plans payments against cash.** Each bill gets a payment day. Early-payment discounts are taken when they are worth more than the money costs and the balance stays above the reserve on every day of the forecast. Move the reserve or pin a bill to another day and the plan changes with it.
 
-```
-Gmail · Google Drive · upload ──▶ intake.poll ──▶ document.process ──▶ review desk ──▶ ledger.post ──▶ Slack
-                                   (job)            (job: extract,        (people)       (job, keyed      (job)
-                                                     classify, check)                     by document)
-```
+![The payment plan](docs/screenshots/payments.png)
 
-- **Jobs.** Every step is a job with an idempotency key, so a webhook that fires twice or a retry never posts a bill twice. Failures retry with exponential backoff; work that can't succeed (posting a statement, say) is parked as dead for a person to retry or drop.
-- **Storage.** SQLite with a schema that runs on Postgres; documents keep a version, so two people saving at once get a conflict instead of a silent overwrite.
-- **Audit log.** Append-only and hash-chained: editing any past entry breaks the chain from that point, and the admin view shows the check.
-- **Roles.** AP clerk, AP manager, Controller and Auditor, enforced on every API call.
-- **Integrations.** Gmail, Google Drive, QuickBooks Online, Xero, Slack and Claude each sit behind an adapter. The mocks record calls and can be told to fail. With `PRODUCT_LIVE=1` and an API key, Claude reads the documents.
-- **Two processes, one truth.** The API and the worker share the database. Every action re-reads what the other one saved, then writes the document, the audit entry and the follow-up job in one transaction. A job whose worker died is picked up again when its lease ends.
-- **Restarts lose nothing.** The whole review state (corrections, overrides, who changed what) is saved with each document and the queue is rebuilt on start. Actions take an `If-Match` version, so two reviewers can't overwrite each other.
-- **Access.** People come in through SSO (the `X-User` header stands in for it, and only works with `DOCINTAKE_AUTH=dev`); scripts and integrations use API keys that act as one user, are stored only as a hash and can be revoked. Each caller has a rate limit (429 with `Retry-After`).
-- **Push intake.** Gmail and Drive push notifications arrive at `/api/webhooks/{gmail,drive}`, signed with HMAC-SHA256, accepted within five minutes and once per event id.
-- **Lists and exports.** Paging, search and filters by status, type and vendor; CSV exports of documents and of the audit log, each export audited.
-- **Migrations.** Ordered and versioned, each in one transaction; an older database upgrades on start.
-- **Worker.** `python -m docintake worker` runs next to the API on the same database: intake polls, due jobs and the morning digest.
-- **Operations view.** Jobs, retries and dead work, what the service learned, the morning digest, API keys and webhooks, integrations, the audit log, the roles matrix, settings and structured JSON logs.
+**Separates duties.** Whoever changed a bill or recorded its delivery can't approve it. Whoever prepared a payment run can't release it, and whoever worked on a new bank account can't release its first payment. Approval limits apply to both. A released run becomes a NACHA file for the bank.
 
-## What it learns
-
-- **Spend watch.** Each vendor's usual bill comes from twelve months of ledger history plus what has been posted since. A bill at least 2.5 times the usual amount and $1,000 above it is not posted automatically, even when every check passes; a manager approves it first. In the demo, an electric bill nearly three times the usual is held this way.
-- **GL coding from reviewers.** When a reviewer recodes a line, the words on it are remembered per vendor, and a correction counts double. A suggestion comes from the line's most telling word, only when that word went to one account at least 80% of the time. The clerk previews the batch, applies it and can undo it; the undo is learned too.
-- **Morning digest.** Once a day the worker posts a summary to Slack: what waits and for whom, what is due within a week, problems older than three days, unusual amounts, contract renewals and jobs that need a person. Every number is counted from the database.
-
-The demo's Operations page is a recorded run of this service: two intake polls, a QuickBooks outage that recovers on retry, approvals, a webhook sent twice, a refused posting and a settings change.
-
-## How a document moves
-
-```
-mailbox or upload
-  → model extracts fields, lines and the printed evidence for each
-  → checks.py runs every rule
-      clean and under the limit ─────────────▶ approved ─▶ posted to the ledger
-      clean, above the limit or a credit note ▶ needs approval (by amount)
-      any problem ──▶ exception: fix it, override with a reason, hold, or reject
-      not a bill ───▶ filed
-```
-
-Who can do what is enforced in code:
-
-- Whoever changed a document can't approve it.
-- Approvals follow each person's limit; foreign currency is converted first.
-- A changed bank account is a case: one person calls the vendor, a second agrees, and the first payment to it waits a few days. A refused account is refused on every later document.
-- Whoever records a delivery can't approve the bill that waited for it.
-- Duplicates, unknown or blocked vendors and closed POs can't be overridden at all.
-- Every action goes into a hash-chained audit log, so an edited history is detectable.
-
-## Paying
-
-- **Partial deliveries.** A bill for more than arrived is paid for what came, with a debit note for the rest, or waits and moves by itself when the delivery is recorded.
-- **Payment plan.** Every open bill gets a payment day. Early-payment discounts are taken when they are worth more than the cash costs and the balance stays above the reserve on every day of the forecast.
-- **Payment runs.** One person prepares, another releases, and the release checks the accounts again. The result is a NACHA file.
-
-## The desk
-
-- **Source and fields side by side.** Hover or focus a field to see it on the page. Click a field, then click the word on the invoice to fill it in.
-- **Re-checks as you type.** The browser runs a port of the Python rules, and a test keeps the two identical on every document.
-- **Keyboard first.** `J`/`K` to move, `A` approve, `R` reject, `H` hold, `P` post, `/` search, `?` for help.
-- **Roles.** Switch between AP clerk, AP manager and Controller to see what each may do.
-- **Also in the app:** ledger with QuickBooks and Xero payloads, retry on outage and CSV export; vendor file; POs and receipts; contracts and tax forms; accuracy; audit trail; editable policy; the Operations view.
-
-| Fixing a misread | Accuracy against hand-set truth |
-|---|---|
-| ![Misread total](docs/screenshots/misread.png) | ![Accuracy](docs/screenshots/accuracy.png) |
-| **A contract, read and checked** | **Operations: jobs, retries, the parked post** |
-| ![Contract checks](docs/screenshots/contract.png) | ![Operations](docs/screenshots/operations.png) |
-| **What it learned: spend watch and GL coding** | **The morning digest** |
-| ![Learning](docs/screenshots/learning.png) | ![Digest](docs/screenshots/digest.png) |
+**Is built for the keyboard.** `J` `K` to move, `1` to `9` for the suggested fixes, `A` approve, `R` reject, `H` hold, `U` undo, `X` to select several. An approval is posted after a few seconds, so undo works.
 
 ## Run it
 
 ```bash
-docker compose up                  # the API on :8000 and the worker, sharing a SQLite volume; try GET /api/health
-python -m docintake worker --once  # one worker pass: intake, due jobs, the digest
-
-python -m docintake demo           # run the mailbox through the checks, print the scorecard, build site/
-python -m docintake doc D-1018     # one document: what was read and what the checks said
-pip install pytest fastapi httpx python-multipart pypdf && python -m pytest -q
+python -m docintake demo           # run the mailbox through the checks and build site/
+python -m docintake doc D-1018     # one document: what was read, what the checks said
+docker compose up                  # API on 127.0.0.1:8000 and a worker, on a shared SQLite volume
+pip install -e ".[dev]" && python -m pytest -q
 ```
 
-On real PDFs (needs an Anthropic API key):
+With real PDFs:
 
 ```bash
-pip install -e ".[live]"
-export ANTHROPIC_API_KEY=...
+pip install -e ".[live]" && export ANTHROPIC_API_KEY=...
 python -m docintake extract invoice.pdf
-python -m docintake key dana                             # the first API key, printed once
-PRODUCT_LIVE=1 uvicorn docintake.api:service --port 8000   # upload with POST /api/documents
+python -m docintake key dana                              # the first API key, printed once
+PRODUCT_LIVE=1 uvicorn docintake.api:service --port 8000
 ```
 
-`.env.example` lists every variable. Gmail, Drive, QuickBooks, Xero and Slack run on mocks that record their calls; `LiveLedger` in `ledger.py` sends a bill to the QuickBooks sandbox but isn't wired into the service.
+`.env.example` lists the variables. With `DOCINTAKE_AUTH=dev` the API schema is at `/api/openapi.json`.
 
-| Path | Role |
+## How it is built
+
+```
+mail, Drive, upload ─▶ read ─▶ check ─┬─ clean, under the limit ──────────────▶ post ─▶ plan ─▶ run ─▶ bank file
+                                      ├─ clean, above the limit ─▶ approve ───▶
+                                      └─ problem ─▶ fix, accept with a reason, wait, reject
+```
+
+| File | Role |
 |---|---|
-| `docintake/checks.py` | Every rule and the routing decision |
-| `docintake/workflow.py` | States, permissions, separation of duties, audit log |
-| `docintake/extract.py` | PDF text layer with positions, Claude structured extraction |
-| `docintake/ledger.py` | QuickBooks and Xero payloads, idempotent posting with retries |
-| `docintake/evals.py` | Scores the pipeline against hand-set truth |
-| `docintake/doctypes.py` | Document types: signals, fields, checks and routes for POs, contracts and W-9s |
-| `docintake/service.py` | Intake, jobs, storage, audit and integrations wired together |
-| `docintake/smart.py` | Spend watch, GL memory and the morning digest |
-| `docintake/platform/` | Store with migrations, jobs, audit log, roles, API keys, rate limits, signed webhooks, structured logs, adapters |
-| `docintake/api.py` | FastAPI: the review actions and the `/api` service routes |
-| `docintake/web/` | The review desk |
-| `data/make_corpus.py` | Generates the vendor file, POs and invoices as real PDFs |
-| `data/make_history.py` | Twelve months of synthetic ledger history, with reviewers' recodings |
+| `docintake/checks.py` | The rules and the routing |
+| `docintake/workflow.py` | States, permissions, undo |
+| `docintake/matching.py`, `bankcase.py`, `payments.py` | Partial deliveries and fixes, bank changes, the plan and the runs |
+| `docintake/service.py`, `api.py`, `platform/` | Storage, jobs, audit log, keys, webhooks, HTTP |
+| `docintake/extract.py`, `ledger.py`, `doctypes.py`, `smart.py` | PDF reading, ledger payloads, contracts and forms, learned coding and unusual amounts |
+| `docintake/web/` | The app; `rules.js` and `engine.js` are the browser copies of the Python rules |
 
-## Design choices
+- **The model reads, code decides.** A value that isn't on the page can't be posted without a person.
+- **Two engines, one behaviour.** The browser runs its own copy of the workflow. A test plays the same random working days through both and compares every state, message, payment plan and bank file.
+- **One transaction per action.** The document, the audit entry and the follow-up job are saved together, and the API and the worker see each other's changes before they act.
+- **Jobs can repeat, bills can't.** Jobs have leases, retries and keys; a bill is posted to the ledger under one key.
+- **The discount choice is exact.** Branch and bound over the discounts, compared in a test with trying every combination.
+- **Money is integer cents.**
 
-- **The model quotes, code verifies.** Every value comes with the text it was read from. If that text isn't on the page or doesn't parse to the value, the field is flagged, so a hallucinated number can't post.
-- **A PDF is untrusted input.** Text addressed to an AI is treated as data and sends the document to a person.
-- **Money is integer cents** throughout, so totals never drift.
-- **The vendor file is the source of truth for bank details.** An invoice can never change where money goes.
-- **Posting is idempotent.** A retry after a timeout can't create a second bill, and a ledger outage leaves the bill ready to post.
+## Limits
 
-## Data
-
-Everything is synthetic: the company, vendors, purchase orders, invoices, people and bank details. Some recorded extractions are wrong on purpose so the checks have something to catch.
-
-## License
+- Gmail, Drive, QuickBooks, Xero and Slack are stand-ins that record their calls. `LiveLedger` can send a bill to the QuickBooks sandbox but isn't connected to the service.
+- Vendors, orders, open bills and the cash forecast are loaded from `data/`. A real deployment would sync them.
+- Sign-in is by API key. The `X-User` header is for local use and works only with `DOCINTAKE_AUTH=dev`.
+- The NACHA file follows the record layout and control totals; no bank has tested it. Foreign vendors are listed as wires to send by hand.
+- SQLite, so one machine.
+- One PDF is one document; a PDF holding several invoices isn't split.
 
 MIT
