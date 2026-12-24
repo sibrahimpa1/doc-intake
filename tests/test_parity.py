@@ -137,6 +137,17 @@ DAY = [
 ]
 
 
+ODD = [  # values people paste, bills the ledger already has, credits, currencies nobody set a rate for
+    ("correct", "D-1026", "maya", "invoice_number", "bh 020377"), ("fixes", "D-1026"), ("correct", "D-1026", "maya", "invoice_number", "№ —"), ("correct", "D-1026", "maya", "currency", " jpy "), ("fixes", "D-1026"),
+    ("override", "D-1026", "dana", "no_rate", "x"), ("correct", "D-1026", "maya", "currency", "usd"), ("correct", "D-1026", "maya", "total", "0"), ("fixes", "D-1026"), ("correct", "D-1026", "maya", "total", "−45.00"),
+    ("correct", "D-1026", "maya", "total", "2 x 45.00"), ("correct", "D-1026", "maya", "po_number", "po-5108"), ("correct", "D-1012", "maya", "total", "92.40"), ("correct_line", "D-1012", "maya", 0, {"amount": "92.40"}),
+    ("correct_line", "D-1012", "maya", 0, {"unit_price": "46.20"}), ("payloads", "D-1012"), ("correct_line", "D-1027", "maya", 0, {"qty": "1_0"}), ("correct_line", "D-1027", "maya", 0, {"qty": "٣"}),
+    ("correct", "D-1018", "maya", "bank_account", "123006800"), ("verify", "D-1018", "maya"), ("call", "BC-1018", "maya", "confirmed", "M", "1"), ("decide", "BC-1018", "tom", True, ""), ("plan",),
+    ("prepare", "maya", "2026-11-24", ["B-2212"]), ("correct", "D-1008", "maya", "due_date", ""), ("correct", "D-1021", "maya", "invoice_number", "D 1"), ("correct", "D-1036", "maya", "invoice_number", "MIT-4398"), ("plan", 0),
+    ("correct", "D-1011", "maya", "bank_account", "CZ1"), ("verify", "D-1011", "maya"),
+]
+
+
 def walk(seed, n=140):
     """Random clicks, most of them allowed, some not."""
     import random
@@ -168,7 +179,7 @@ def walk(seed, n=140):
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
-@pytest.mark.parametrize("name,ops", [("day", DAY)] + [(f"walk{s}", walk(s)) for s in range(12)])
+@pytest.mark.parametrize("name,ops", [("day", DAY), ("odd", ODD)] + [(f"walk{s}", walk(s)) for s in range(12)])
 def test_the_browser_engine_answers_like_python(tmp_path, name, ops):
     from docintake.data import payables
     from docintake.workflow import Denied

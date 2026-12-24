@@ -57,12 +57,12 @@ def qbo_bill(item, master) -> dict:
 
 def xero_invoice(item, master) -> dict:
     f, vid, vendor, po = _parts(item, master)
-    claim = _claim(item, vendor, po)
+    claim, sign = _claim(item, vendor, po), -1 if item.ex["doc_type"] == "credit_note" else 1
     return {"Invoices": [{"Type": "ACCPAYCREDIT" if item.ex["doc_type"] == "credit_note" else "ACCPAY", "Contact": {"Name": vendor["name"] if vendor else f["vendor_name"]["value"]},
                           "InvoiceNumber": f["invoice_number"]["value"], "Date": f["invoice_date"]["value"], "DueDate": f["due_date"]["value"], "CurrencyCode": f["currency"]["value"],
                           "Status": "AUTHORISED", "LineAmountTypes": "Exclusive",
-                          "LineItems": [{"Description": l["description"], "Quantity": l["qty"], "UnitAmount": l["unit_price"] / 100, "AccountCode": gl_for(l, vendor, po)} for l in item.ex["lines"]]
-                          + [{"Description": label, "Quantity": 1, "UnitAmount": f[key]["value"] / 100, "AccountCode": gl} for key, label, gl in EXTRAS if f[key]["value"]]
+                          "LineItems": [{"Description": l["description"], "Quantity": l["qty"], "UnitAmount": sign * l["unit_price"] / 100, "AccountCode": gl_for(l, vendor, po)} for l in item.ex["lines"]]
+                          + [{"Description": label, "Quantity": 1, "UnitAmount": sign * f[key]["value"] / 100, "AccountCode": gl} for key, label, gl in EXTRAS if f[key]["value"]]
                           + ([{"Description": claim[1], "Quantity": 1, "UnitAmount": claim[0] / 100, "AccountCode": claim[2]}] if claim else [])}]}
 
 
@@ -112,8 +112,9 @@ class LiveLedger:
     def post(self, item, master) -> str:
         if not self.base.startswith("https://"):
             raise ValueError("The ledger address must be https.")
-        url = f"{self.base}/v3/company/{self.realm}/bill?requestid={idempotency_key(item)}"
+        kind = "VendorCredit" if item.ex["doc_type"] == "credit_note" else "Bill"
+        url = f"{self.base}/v3/company/{self.realm}/{kind.lower()}?requestid={idempotency_key(item)}"
         req = urllib.request.Request(url, data=json.dumps(qbo_bill(item, master)).encode(), method="POST",
                                      headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json", "Accept": "application/json"})
         with urllib.request.urlopen(req, timeout=20) as r:
-            return json.load(r)["Bill"]["Id"]
+            return json.load(r)[kind]["Id"]

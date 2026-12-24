@@ -12,12 +12,13 @@
 
   /* ---------- three-way match (matching.py) ---------- */
   function table(ex, master, prior) {
-    const id = ex.fields.po_number.value, po = master.pos[id], tol = master.policy.price_tolerance_bps, out = [];
+    const id = ex.fields.po_number.value, po = master.pos[id], tol = master.policy.price_tolerance_bps, out = [], here = {};
     if (!po) return out;
     ex.lines.forEach((l, i) => {
       const pl = po.lines.find(x => x.sku === l.sku);
       if (!pl) return;
-      const before = R.billedBefore(pl, id, prior), over = l.unit_price * 10000 > pl.price * (10000 + tol);
+      const before = R.billedBefore(pl, id, prior) + (here[pl.sku] || 0), over = l.unit_price * 10000 > pl.price * (10000 + tol);
+      here[pl.sku] = (here[pl.sku] || 0) + l.qty;
       out.push({ index: i, sku: pl.sku, desc: pl.desc, ordered: pl.qty, received: pl.received, before, billed: l.qty, po_price: pl.price, price: l.unit_price,
         pay_qty: Math.max(0, Math.min(l.qty, pl.received - before)), pay_price: over ? pl.price : l.unit_price });
     });
@@ -42,7 +43,8 @@
   /* ---------- bank cases (bankcase.py) ---------- */
   const ASKS = /bank details have changed|new (bank )?account|updated? (bank|payment) details|changed our bank/i;
   const OUTCOMES = { confirmed: "Vendor confirmed the change", denied: "Vendor denied the change", no_answer: "No answer" };
-  const routingOk = a => { const d = String(a || "").split("-")[0]; return /^\d{9}$/.test(d) && [...d].reduce((n, c, i) => n + c * [3, 7, 1][i % 3], 0) % 10 === 0; };
+  const routingOk = a => { const d = String(a || "").split("-")[0]; return /^(0[1-9]|1[0-2]|2[1-9]|3[0-2]|6[1-9]|7[0-2]|80)\d{7}$/.test(d) && [...d].reduce((n, c, i) => n + c * [3, 7, 1][i % 3], 0) % 10 === 0; };
+  const accountOk = a => /^\d{9}-[0-9A-Za-z-]{4,17}$/.test(String(a || ""));
   const note = (c, who, action, detail) => c.log.push({ seq: c.log.length + 1, who, action, detail: detail || "" });
 
   /* ---------- the payment plan (payments.py) ---------- */
@@ -168,10 +170,10 @@
     summary(it) {
       const f = it.ex.fields, agreed = (it.ex.short || {}).lines || {};
       return { id: it.id, sha256: this.doc[it.id].sha256, vendor: this.vendorOf(it), number: f.invoice_number.value, total: f.total.value, date: f.invoice_date.value, po: f.po_number.value,
-        lines: it.ex.lines.map((l, i) => ({ ...l, ...(agreed[i] || {}) })), status: it.status };
+        lines: it.ex.lines.map((l, i) => ({ ...l, ...(agreed[i] || {}) })), status: it.status, credit: it.ex.doc_type === "credit_note" };
     }
     prior(it) {
-      const out = []; let later = false;
+      const out = Object.values(this.s.bills).filter(b => !this.s.items[b.id]).map(b => ({ ...b, sha256: null, total: b.cents, po: null, lines: [], status: "posted", booked: true })); let later = false;
       for (const o of this.items) {
         if (o === it) later = true;
         else if (!later) out.push(this.summary(o));
@@ -213,7 +215,8 @@
       const it = this.get(id, "exception", "needs_approval"), f = it.ex.fields[field] || no(`No field called ${String(field).slice(0, 40)}.`);
       if (String(value).length > 200) no("Send the value as short text.");
       let v = text(value);
-      if (R.MONEY.includes(field)) { v = R.money(v); if (v === null || Math.abs(v) > MAX_CENTS) no("That isn't an amount."); }
+      if (R.MONEY.includes(field)) { v = R.money(v); if (v === null || Math.abs(v) > MAX_CENTS) no("That isn't an amount."); if (it.ex.doc_type === "credit_note") v = -Math.abs(v); }
+      else if (R.CODES.includes(field)) v = v.toUpperCase();
       else if (R.DATES.includes(field)) { v = R.day(v); if (v === null) no("That isn't a date."); }
       this.remember(it, who); this.unsettle(it, who);
       const old = f.value;
@@ -230,8 +233,8 @@
       for (let [k, v] of Object.entries(changes)) {
         if (!["qty", "unit_price", "amount", "gl"].includes(k)) no(`Line field ${k} can't be edited.`);
         if (k === "gl" && !this.m.gl[v]) no("That GL account doesn't exist.");
-        if (k === "qty") { if (!/^\s*[+-]?\d+\s*$/.test(String(v)) || Math.abs(+v) > 1e6) no("That isn't a quantity."); v = +v; }
-        if (k === "unit_price" || k === "amount") { if (typeof v !== "number") v = R.money(v); if (v === null || Math.abs(v) > MAX_CENTS) no("That isn't an amount."); }
+        if (k === "qty") { if (!/^\s*[+-]?\d{1,9}\s*$/.test(String(v)) || Math.abs(+v) > 1e6) no("That isn't a quantity."); v = +v; }
+        if (k === "unit_price" || k === "amount") { if (typeof v !== "number") v = R.money(v); if (v === null || Math.abs(v) > MAX_CENTS) no("That isn't an amount."); if (it.ex.doc_type === "credit_note") v = -Math.abs(v); }
         clean[k] = v;
       }
       if (!Object.keys(clean).length) no("Nothing to change.");
@@ -363,12 +366,12 @@
         if (cid === "po_qty" || cid === "po_price") {
           const s = shortPay(id, it.ex, this.m, prior), need = cid === "po_qty" ? missing(it.ex, this.m, prior) : {};
           if (s) o.push({ do: "short", args: [], label: `Pay ${R.fmt(s.payable, cur)}, claim ${R.fmt(s.claim, cur)}` });
-          if (Object.keys(need).length) o.push({ do: "wait", args: [], label: `Wait for the missing ${table(it.ex, this.m, prior).filter(r => r.sku in need).reduce((a, r) => a + r.billed + r.before - r.received, 0)}` });
+          if (Object.keys(need).length) o.push({ do: "wait", args: [], label: `Wait for the missing ${Object.entries(need).reduce((a, [sku, n]) => a + n - table(it.ex, this.m, prior).find(r => r.sku === sku).received, 0)}` });
         }
         if (cid === "bank_changed") o.push({ do: "verify", args: [], label: "Verify the account" });
         const please = `Please correct the invoice: ${c.detail}`;
         const why = { dup_exact: "Duplicate", dup_number: "Duplicate", bank_refused: "The account on the invoice was refused by the vendor", vendor_unknown: "We have no record of this vendor", vendor_blocked: "Purchasing has this vendor on hold",
-          vendor_lookalike: "The sender isn't the vendor it looks like", po_closed: "The purchase order is closed", math: please, currency: please, date_order: please, po_line: please }[cid];
+          vendor_lookalike: "The sender isn't the vendor it looks like", po_closed: "The purchase order is closed", math: please, currency: please, date_order: please, no_rate: please, not_payable: please, po_line: please }[cid];
         if (why) o.push({ do: "reject", args: [why], label: why === "Duplicate" ? "Reject as a duplicate" : why === please ? "Ask for a corrected invoice" : "Reject" });
         if (!R.NO_OVERRIDE.includes(cid) && !o.some(x => x.do === "override")) o.push({ do: "override", args: [cid], label: "Accept with a reason" });
       }
@@ -385,6 +388,7 @@
       if (v.currency === "USD") {
         const ok = routingOk(account);
         out.push({ id: "routing", bad: !ok, text: ok ? "Routing number is valid" : "Routing number fails its check digit" });
+        if (ok && !accountOk(account)) out.push({ id: "number", bad: true, text: "The account number isn't complete" });
         if (account.split("-")[0] !== v.bank.split("-")[0]) out.push({ id: "bank", bad: true, text: "A different bank from the one on file" });
       }
       const same = a => R.squash(a) === R.squash(account);
@@ -392,7 +396,7 @@
         ...Object.entries(this.m.vendors).filter(([k, x]) => k !== vid && same(x.bank)).map(([, x]) => x.name)])].sort();
       if (others.length) out.push({ id: "shared", bad: true, text: `The same account is used by ${others.join(", ")}` });
       const owed = Object.values(this.s.bills).filter(b => b.vendor === vid && b.status === "open").reduce((a, b) => a + b.cents, 0);
-      if (owed) out.push({ id: "owed", bad: false, text: `${R.fmt(owed)} owed to this vendor waits on this` });
+      if (owed) out.push({ id: "owed", bad: false, text: `${R.fmt(owed, v.currency)} owed to this vendor waits on this` });
       return out;
     }
     verify(id, who) {
@@ -464,14 +468,14 @@
     /* payment runs */
     sync() {
       for (const it of this.items) if (it.status === "posted" && !this.s.bills[it.id]) {
-        const f = it.ex.fields;
-        this.s.bills[it.id] = { id: it.id, vendor: this.vendorOf(it), number: f.invoice_number.value, date: f.invoice_date.value, due: f.due_date.value || f.invoice_date.value,
+        const f = it.ex.fields, vid = this.vendorOf(it);
+        this.s.bills[it.id] = { id: it.id, vendor: vid, number: f.invoice_number.value, date: f.invoice_date.value, due: f.due_date.value || shift(f.invoice_date.value, (this.m.vendors[vid] || { terms: 0 }).terms),
           cents: it.ex.short ? it.ex.short.payable : f.total.value, currency: f.currency.value, status: "open", run: null };
       }
     }
     billHold(vid) {
       const v = this.m.vendors[vid], c = Object.values(this.s.cases).find(c => c.vendor === vid && ["open", "called"].includes(c.status));
-      return !v ? "Vendor isn't in the vendor file" : v.status === "blocked" ? "Vendor on hold" : c ? `Bank change ${c.id}` : v.currency === "USD" && !routingOk(v.bank) ? "Routing number is wrong" : null;
+      return !v ? "Vendor isn't in the vendor file" : v.status === "blocked" ? "Vendor on hold" : c ? `Bank change ${c.id}` : v.currency === "USD" && !routingOk(v.bank) ? "Routing number is wrong" : v.currency === "USD" && !accountOk(v.bank) ? "Account number is wrong" : null;
     }
     openBills() {
       this.sync();
@@ -524,6 +528,7 @@
       const u = this.user(who), r = this.s.runs[id];
       if (who === r.by) return "You prepared this run, so someone else has to release it.";
       if (r.total > u.limit_cents) return u.limit_cents ? `Above your limit of ${R.fmt(u.limit_cents)}.` : `${u.role}s can't release payments.`;
+      if (r.date < this.m.policy.today) return "Its payment day has passed. Cancel it and prepare a new one.";
       for (const p of r.payments) {
         const v = this.m.vendors[p.vendor], why = this.billHold(p.vendor);
         if (R.squash(v.bank) !== R.squash(p.account) || (v.bank_from && r.date < v.bank_from)) return `${v.name}'s account changed after this run was prepared. Cancel it and prepare a new one.`;
@@ -559,13 +564,13 @@
         Line: [...it.ex.lines.map(l => line(sign * l.amount, l.description, this.gl(it, l))), ...this.extras(it).map(([a, d, g]) => line(sign * a, d, g)), ...this.claim(it).map(x => line(...x))] };
     }
     xero(it) {
-      const f = it.ex.fields, v = this.m.vendors[this.vendorOf(it)], one = ([a, d, g]) => ({ Description: d, Quantity: 1, UnitAmount: a / 100, AccountCode: g });
+      const f = it.ex.fields, v = this.m.vendors[this.vendorOf(it)], sign = it.ex.doc_type === "credit_note" ? -1 : 1, one = ([a, d, g]) => ({ Description: d, Quantity: 1, UnitAmount: a / 100, AccountCode: g });
       return { Invoices: [{ Type: it.ex.doc_type === "credit_note" ? "ACCPAYCREDIT" : "ACCPAY", Contact: { Name: v ? v.name : f.vendor_name.value }, InvoiceNumber: f.invoice_number.value, Date: f.invoice_date.value, DueDate: f.due_date.value, CurrencyCode: f.currency.value,
-        Status: "AUTHORISED", LineAmountTypes: "Exclusive", LineItems: [...it.ex.lines.map(l => ({ Description: l.description, Quantity: l.qty, UnitAmount: l.unit_price / 100, AccountCode: this.gl(it, l) })), ...[...this.extras(it), ...this.claim(it)].map(one)] }] };
+        Status: "AUTHORISED", LineAmountTypes: "Exclusive", LineItems: [...it.ex.lines.map(l => ({ Description: l.description, Quantity: l.qty, UnitAmount: sign * l.unit_price / 100, AccountCode: this.gl(it, l) })), ...this.extras(it).map(([a, d, g]) => one([sign * a, d, g])), ...this.claim(it).map(one)] }] };
     }
   }
   /* A spreadsheet runs a cell that starts with one of these, so exports quote them (service.py does the same). */
   const cell = v => { const s = String(v ?? ""); return typeof v !== "number" && /^[=+\-@\t\r]/.test(s) ? "'" + s : s; };
-  const api = { Desk, Denied, plan, nacha, cell, shift, runDates, OUTCOMES };
+  const api = { Desk, Denied, plan, nacha, cell, shift, runDates, routingOk, OUTCOMES };
   if (typeof module !== "undefined") module.exports = api; else root.Engine = api;
 })(typeof window !== "undefined" ? window : globalThis);

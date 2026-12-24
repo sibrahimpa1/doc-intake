@@ -8,7 +8,7 @@ Accounts payable from the inbox to the bank file. Docket reads invoices, checks 
 
 ## What it does
 
-**Checks every document.** The model quotes where it read each value; code compares the quote with the page. Then: duplicates, look-alike and blocked vendors, changed bank accounts, arithmetic and tax, three-way match, closed periods, currency, bills split to stay under the approval limit, text on the page aimed at an AI. Each problem comes with the fixes that would solve it. A corrected value is offered only after the rules have been run on the result.
+**Checks every document.** The model quotes where it read each value; code compares the quote with the page. Then: duplicates (also of bills already in the ledger), look-alike and blocked vendors, changed bank accounts, arithmetic and tax, three-way match, closed periods, currency, bills split to stay under the approval limit, text on the page aimed at an AI. Each problem comes with the fixes that would solve it. A corrected value is offered only after the rules have been run on the result.
 
 ![A document beside its fields](docs/screenshots/desk.png)
 
@@ -22,7 +22,7 @@ Accounts payable from the inbox to the bank file. Docket reads invoices, checks 
 
 ![The payment plan](docs/screenshots/payments.png)
 
-**Separates duties.** Whoever changed a bill or recorded its delivery can't approve it. Whoever prepared a payment run can't release it, and whoever worked on a new bank account can't release its first payment. Approval limits apply to both. A released run becomes a NACHA file for the bank.
+**Separates duties.** Whoever changed or uploaded a bill, or recorded its delivery, can't approve it. Whoever prepared a payment run can't release it, and whoever worked on a new bank account can't release its first payment. Approval limits apply to both. A released run becomes a NACHA file for the bank.
 
 **Is built for the keyboard.** `J` `K` to move, `1` to `9` for the suggested fixes, `A` approve, `R` reject, `H` hold, `U` undo, `X` to select several. An approval is posted after a few seconds, so undo works.
 
@@ -75,7 +75,7 @@ mail, Drive, upload ─▶ read ─▶ check ─┬─ clean, under the limit �
 - The demo and the tests use sample readings written with the documents, some wrong on purpose, so the Accuracy page tests the checks, not a model. `python -m docintake extract` calls the real API.
 - Gmail, Drive, QuickBooks, Xero and Slack are stand-ins that record their calls. `LiveLedger` can send a bill to the QuickBooks sandbox but isn't connected to the service.
 - Vendors, orders, open bills and the cash forecast are loaded from `data/`. A real deployment would sync them.
-- Sign-in is by API key. The `X-User` header is for local use and works only with `DOCINTAKE_AUTH=dev`.
+- Sign-in is by API key. The Controller creates the keys, also ones that act as another person, so the two-person rules hold only as far as the Controller does; the audit log shows who made each key. The `X-User` header is for local use and works only with `DOCINTAKE_AUTH=dev`.
 - The NACHA file follows the record layout and control totals; no bank has tested it. Foreign vendors are listed as wires to send by hand.
 - SQLite, so one machine.
 - One PDF is one document; a PDF holding several invoices isn't split.

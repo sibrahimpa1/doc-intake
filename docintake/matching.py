@@ -20,12 +20,13 @@ def table(ex, master, prior) -> list:
     po = master["pos"].get(po_id)
     if not po:
         return []
-    out, tol = [], master["policy"]["price_tolerance_bps"]
+    out, tol, here = [], master["policy"]["price_tolerance_bps"], {}
     for i, l in enumerate(ex["lines"]):
         pl = next((x for x in po["lines"] if x["sku"] == l.get("sku")), None)
         if not pl:
             continue
-        before = checks.billed_before(pl, po_id, prior)
+        before = checks.billed_before(pl, po_id, prior) + here.get(pl["sku"], 0)
+        here[pl["sku"]] = here.get(pl["sku"], 0) + l["qty"]
         over = l["unit_price"] * 10000 > pl["price"] * (10000 + tol)
         out.append({"index": i, "sku": pl["sku"], "desc": pl["desc"], "ordered": pl["qty"], "received": pl["received"], "before": before, "billed": l["qty"],
                     "po_price": pl["price"], "price": l["unit_price"], "pay_qty": max(0, min(l["qty"], pl["received"] - before)), "pay_price": pl["price"] if over else l["unit_price"]})
@@ -92,14 +93,15 @@ def fixes(item, master, prior) -> dict:
                 opts.append({"do": "short", "args": [], "label": f"Pay {checks.fmt(s['payable'], cur)}, claim {checks.fmt(s['claim'], cur)}"})
             need = missing(item.ex, master, prior) if cid == "po_qty" else {}
             if need:
-                n = sum(r["billed"] + r["before"] - r["received"] for r in table(item.ex, master, prior) if r["sku"] in need)
+                have = {r["sku"]: r["received"] for r in table(item.ex, master, prior)}
+                n = sum(want - have[sku] for sku, want in need.items())
                 opts.append({"do": "wait", "args": [], "label": f"Wait for the missing {n}"})
         if cid == "bank_changed":
             opts.append({"do": "verify", "args": [], "label": "Verify the account"})
         why = {"dup_exact": "Duplicate", "dup_number": "Duplicate", "bank_refused": "The account on the invoice was refused by the vendor", "vendor_unknown": "We have no record of this vendor",
                "vendor_blocked": "Purchasing has this vendor on hold", "vendor_lookalike": "The sender isn't the vendor it looks like", "po_closed": "The purchase order is closed",
                "math": f"Please correct the invoice: {c['detail']}", "currency": f"Please correct the invoice: {c['detail']}", "date_order": f"Please correct the invoice: {c['detail']}",
-               "po_line": f"Please correct the invoice: {c['detail']}"}.get(cid)
+               "no_rate": f"Please correct the invoice: {c['detail']}", "not_payable": f"Please correct the invoice: {c['detail']}", "po_line": f"Please correct the invoice: {c['detail']}"}.get(cid)
         if why:
             opts.append({"do": "reject", "args": [why], "label": "Reject as a duplicate" if why == "Duplicate" else "Ask for a corrected invoice" if why.startswith("Please") else "Reject"})
         if cid not in checks.NO_OVERRIDE and not any(o["do"] == "override" for o in opts):

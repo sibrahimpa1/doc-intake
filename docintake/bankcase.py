@@ -21,7 +21,12 @@ OUTCOMES = {"confirmed": "Vendor confirmed the change", "denied": "Vendor denied
 def routing_ok(account) -> bool:
     """ABA routing numbers carry a check digit."""
     d = str(account or "").split("-")[0]
-    return bool(re.fullmatch(r"\d{9}", d)) and sum(int(c) * w for c, w in zip(d, (3, 7, 1) * 3)) % 10 == 0
+    return bool(re.fullmatch(r"(0[1-9]|1[0-2]|2[1-9]|3[0-2]|6[1-9]|7[0-2]|80)[0-9]{7}", d)) and sum(int(c) * w for c, w in zip(d, (3, 7, 1) * 3)) % 10 == 0
+
+
+def account_ok(account) -> bool:
+    """The part after the routing number has to fit the bank file, which holds 17 characters."""
+    return bool(re.fullmatch(r"[0-9]{9}-[0-9A-Za-z-]{4,17}", str(account or "")))
 
 
 def evidence(item, vid, master, items, owed=0) -> list:
@@ -36,6 +41,8 @@ def evidence(item, vid, master, items, owed=0) -> list:
     if v["currency"] == "USD":
         ok = routing_ok(new)
         out.append({"id": "routing", "bad": not ok, "text": "Routing number is valid" if ok else "Routing number fails its check digit"})
+        if ok and not account_ok(new):
+            out.append({"id": "number", "bad": True, "text": "The account number isn't complete"})
         if new.split("-")[0] != v["bank"].split("-")[0]:
             out.append({"id": "bank", "bad": True, "text": "A different bank from the one on file"})
     others = sorted({o.ex["fields"]["vendor_name"]["value"] or o.id for o in items if o is not item and squash(o.ex["fields"]["bank_account"]["value"]) == squash(new)
@@ -44,7 +51,7 @@ def evidence(item, vid, master, items, owed=0) -> list:
     if others:
         out.append({"id": "shared", "bad": True, "text": f"The same account is used by {', '.join(others)}"})
     if owed:
-        out.append({"id": "owed", "bad": False, "text": f"{checks.fmt(owed)} owed to this vendor waits on this"})
+        out.append({"id": "owed", "bad": False, "text": f"{checks.fmt(owed, v['currency'])} owed to this vendor waits on this"})
     return out
 
 

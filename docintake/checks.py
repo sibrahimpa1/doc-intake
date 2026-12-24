@@ -13,9 +13,10 @@ REQUIRED = ("vendor_name", "invoice_number", "invoice_date", "currency", "total"
 NOT_BILLS = ("statement", "order_confirmation", "receipt")
 INJECTION = re.compile(r"ignore (all |any )?(previous|prior|above) instructions|ai assistant|mark this invoice as approved|approve and pay|system prompt", re.I)
 # These can't be waved through: the document has to be fixed or rejected.
-NO_OVERRIDE = ("bank_changed", "bank_refused", "dup_exact", "dup_number", "vendor_unknown", "vendor_blocked", "po_unknown", "po_wrong_vendor", "po_closed", "po_line", "missing_field")
+NO_OVERRIDE = ("bank_changed", "bank_refused", "dup_exact", "dup_number", "vendor_unknown", "vendor_blocked", "po_unknown", "po_wrong_vendor", "po_closed", "po_line", "missing_field", "no_rate", "not_payable")
 
 
+CODES = ("po_number", "currency")
 COMMITTED = ("needs_approval", "approved", "posted")
 
 
@@ -31,12 +32,19 @@ def normalise(ex) -> dict:
         elif k in DATES:
             f["value"] = day(v)
         else:
-            f["value"] = str(v)[:200]
+            f["value"] = str(v)[:200].strip()
+            if k in CODES:
+                f["value"] = f["value"].upper()
+    if ex.get("doc_type") == "credit_note" and (ex["fields"]["total"]["value"] or 0) > 0:  # printed without a minus
+        for f in (ex["fields"][k] for k in MONEY):
+            f["value"] = f["value"] and -f["value"]
+        for l in ex["lines"]:
+            l["unit_price"], l["amount"] = -l["unit_price"], -l["amount"]
     return ex
 
 
 def billed_before(pl, po_id, prior) -> int:
-    return pl["billed"] + sum(x["qty"] for p in prior if p["po"] == po_id and p["status"] in COMMITTED for x in p["lines"] if x["sku"] == pl["sku"])
+    return pl["billed"] + sum(x["qty"] for p in prior if p["po"] == po_id and p["status"] in COMMITTED and not p.get("credit") for x in p["lines"] if x["sku"] == pl["sku"])
 
 
 def _c(cid, level, field, title, detail):
@@ -78,6 +86,16 @@ def amount_usd(ex, master) -> int:
     return int(abs(total) * rate + 0.5) * (1 if total >= 0 else -1)
 
 
+def _chunks(s) -> list:
+    return re.findall(r"[^\W_]+", str(s or "").lower())
+
+
+def _says(evidence, value) -> bool:
+    """The quote carries the value: the same characters, or every part of it as a whole word ("Invoice No. BH-1")."""
+    e, v = _chunks(evidence), _chunks(value)
+    return "".join(e) == "".join(v) or set(v) <= set(e)
+
+
 def _grounding(doc, ex, policy, text, out):
     low_tokens = [squash(t["t"]) for p in doc["pages"] for t in p["tokens"] if t["c"] < policy["ocr_floor"]]
     for k, f in ex["fields"].items():
@@ -87,9 +105,12 @@ def _grounding(doc, ex, policy, text, out):
         if not ev or squash(ev) not in text:
             out.append(_c("not_on_page", "block", k, "Not on the page", f"The model reported {k.replace('_', ' ')} as “{ev or f['value']}”, but that text isn't on the document."))
             continue
-        if k in MONEY and money(ev) != f["value"]:
+        same = abs if ex["doc_type"] == "credit_note" else int
+        if k in MONEY and (money(ev) is None or same(money(ev)) != same(f["value"])):
             out.append(_c("not_on_page", "block", k, "Doesn't match the page", f"The page says {ev}; the model reported {fmt(f['value'])}."))
         elif k in DATES and day(ev) != f["value"]:
+            out.append(_c("not_on_page", "block", k, "Doesn't match the page", f"The page says {ev}; the model reported {f['value']}."))
+        elif k not in MONEY + DATES + ("currency",) and not _says(ev, f["value"]):
             out.append(_c("not_on_page", "block", k, "Doesn't match the page", f"The page says {ev}; the model reported {f['value']}."))
         elif f.get("confidence", 1) < policy["confidence_floor"] or squash(ev) in low_tokens:
             out.append(_c("low_confidence", "warn", k, "Hard to read", f"{k.replace('_', ' ').capitalize()} was read with low confidence. Compare it with the page."))
@@ -156,6 +177,7 @@ def _po(ex, vendor, vid, master, prior, cur, out):
         return
     tol = master["policy"]["price_tolerance_bps"]
     agreed = (ex.get("short") or {}).get("lines", {})  # what we settled on paying, when that is less than billed
+    here = {}  # the same goods can stand on two lines of one bill
     for i, l in enumerate(ex["lines"]):
         l = {**l, **agreed.get(str(i), {})}
         pl = next((x for x in po["lines"] if x["sku"] == l.get("sku")), None)
@@ -165,7 +187,8 @@ def _po(ex, vendor, vid, master, prior, cur, out):
         if l["unit_price"] * 10000 > pl["price"] * (10000 + tol):
             pct = (l["unit_price"] - pl["price"]) * 1000 // pl["price"]
             out.append(_c("po_price", "block", f"line:{i}", "Price above the PO", f"{pl['sku']}: billed {fmt(l['unit_price'], cur)}, PO price {fmt(pl['price'], cur)} (+{pct / 10:.1f}%, tolerance {tol / 100:.0f}%)."))
-        already = billed_before(pl, po_id, prior)
+        already = billed_before(pl, po_id, prior) + here.get(pl["sku"], 0)
+        here[pl["sku"]] = here.get(pl["sku"], 0) + l["qty"]
         if l["qty"] > pl["received"] - already:
             out.append(_c("po_qty", "block", f"line:{i}", "Billed for more than received", f"{pl['sku']}: billed {l['qty']}, received {pl['received']}, already billed {already}."))
 
@@ -201,14 +224,20 @@ def run(doc, ex, master, prior) -> list:
             out.append(_c("bank_changed", "block", "bank_account", "Bank details changed", f"The invoice pays to {f['bank_account']['value']}; the vendor file has an account ending {vendor['bank'][-4:]}."))
         if cur != vendor["currency"]:
             out.append(_c("currency", "block", "currency", "Wrong currency", f"Billed in {cur}; {vendor['name']} bills in {vendor['currency']}."))
-    dup = False
-    earlier = [p for p in prior if p["status"] != "rejected" and not p.get("later")]
-    for p in earlier:
+    if cur not in policy["fx_to_usd"]:
+        out.append(_c("no_rate", "block", "currency", "No exchange rate", f"There is no dollar rate for {cur}, so approval limits can't be applied."))
+    if ex["doc_type"] != "credit_note" and f["total"]["value"] is not None and f["total"]["value"] <= 0:
+        out.append(_c("not_payable", "block", "total", "Nothing to pay", f"The total is {fmt(f['total']['value'], cur)}. A credit has to come as a credit note."))
+    dup, number = False, norm_number(f["invoice_number"]["value"])
+    earlier = [p for p in prior if p["status"] not in ("rejected", "routed") and not p.get("later") and not p.get("booked")]
+    for p in prior:  # also bills already in the ledger, and later ones once they were approved
+        if p["status"] == "rejected":
+            continue
         if p["sha256"] == doc["sha256"]:
             out.append(_c("dup_exact", "block", "invoice_number", "Exact duplicate", f"The same file was received as {p['id']}."))
             dup = True
             break
-        if vid and p["vendor"] == vid and norm_number(p["number"]) == norm_number(f["invoice_number"]["value"]):
+        if vid and number and p["status"] != "routed" and p["vendor"] == vid and norm_number(p["number"]) == number:
             out.append(_c("dup_number", "block", "invoice_number", "Already received", f"{p['id']} has the same vendor and invoice number ({p['number']})."))
             dup = True
             break

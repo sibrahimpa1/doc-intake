@@ -6,20 +6,19 @@
   const REQUIRED = ["vendor_name", "invoice_number", "invoice_date", "currency", "total"];
   const NOT_BILLS = ["statement", "order_confirmation", "receipt"];
   const INJECTION = /ignore (all |any )?(previous|prior|above) instructions|ai assistant|mark this invoice as approved|approve and pay|system prompt/i;
-  const NO_OVERRIDE = ["bank_changed", "bank_refused", "dup_exact", "dup_number", "vendor_unknown", "vendor_blocked", "po_unknown", "po_wrong_vendor", "po_closed", "po_line", "missing_field"];
+  const NO_OVERRIDE = ["bank_changed", "bank_refused", "dup_exact", "dup_number", "vendor_unknown", "vendor_blocked", "po_unknown", "po_wrong_vendor", "po_closed", "po_line", "missing_field", "no_rate", "not_payable"], CODES = ["po_number", "currency"];
 
   function money(text) {
     if (text === null || text === undefined) return null;
     let s = String(text).trim();
-    const negative = s.startsWith("(") || s.startsWith("-") || s.endsWith("-") || s.toUpperCase().split(/\s+/).includes("CR");
+    if (!/\d/.test(s) || /\d\s*[A-Za-z]+\s*\d/.test(s)) return null;
+    const negative = /^[-−–]|[-−–]$|^[^0-9]*\(|[\s$€£][-−–][$€£]?[0-9]|(^|[^A-Z])CR([^A-Z]|$)/.test(s.toUpperCase());
     s = s.replace(/[^\d.,]/g, "");
-    if (!/\d/.test(s)) return null;
     const sep = Math.max(s.lastIndexOf("."), s.lastIndexOf(","));
-    let whole, frac;
-    if (sep >= 0 && (s.length - sep - 1 === 1 || s.length - sep - 1 === 2)) { whole = s.slice(0, sep); frac = s.slice(sep + 1).padEnd(2, "0"); }
-    else { whole = s; frac = "00"; }
-    whole = whole.replace(/[.,]/g, "") || "0";
-    const cents = parseInt(whole, 10) * 100 + parseInt(frac, 10);
+    let whole = sep >= 0 ? s.slice(0, sep) : s, frac = sep >= 0 ? s.slice(sep + 1) : "";
+    if (frac.length === 3 && whole !== "" && whole !== "0" && !whole.includes(s[sep] === "." ? "," : ".")) { whole = s; frac = ""; }
+    whole = whole.replace(/[.,]/g, "") || "0"; frac = frac.padEnd(3, "0");
+    const cents = parseInt(whole, 10) * 100 + parseInt(frac.slice(0, 2), 10) + (frac[2] >= "5" ? 1 : 0);
     return negative ? -cents : cents;
   }
   function day(text) {
@@ -30,13 +29,13 @@
     if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/))) { mo = +m[1]; d = +m[2]; y = +m[3]; }
     if ((m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/))) { d = +m[1]; mo = +m[2]; y = +m[3]; }
     if ((m = s.match(/^([A-Za-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})$/)) && MONTHS[m[1].toLowerCase()]) { mo = MONTHS[m[1].toLowerCase()]; d = +m[2]; y = +m[3]; }
-    if (y === null) return null;
+    if (y === null || y < 1900 || y > 2199) return null;
     const t = new Date(Date.UTC(y, mo - 1, d));
     if (t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) return null;
     return t.toISOString().slice(0, 10);
   }
   const daysBetween = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5);
-  const normNumber = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(?<=[a-z])0+(?=\d)/g, "");
+  const normNumber = s => String(s || "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "").replace(/(?<![0-9])0+(?=[0-9])/g, "");
   const normName = s => String(s || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\b(inc|llc|ltd|co|corp|company|sro|s r o)\b/g, " ").split(/\s+/).filter(Boolean).join(" ");
   const squash = s => String(s === null || s === undefined ? "" : s).split(/\s+/).filter(Boolean).join(" ").toLowerCase();
   const simCache = new Map();
@@ -80,6 +79,8 @@
     const f = ex.fields, rate = master.policy.fx_to_usd[f.currency.value] ?? 1, total = f.total.value || 0;
     return Math.floor(Math.abs(total) * rate + 0.5) * (total >= 0 ? 1 : -1);
   }
+  const chunks = s => String(s ?? "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+  function says(evidence, value) { const e = chunks(evidence), v = chunks(value); return e.join("") === v.join("") || v.every(x => e.includes(x)); }
   function grounding(doc, ex, policy, text, out) {
     const low = doc.pages.flatMap(p => p.tokens.filter(t => t.c < policy.ocr_floor).map(t => squash(t.t)));
     for (const [k, f] of Object.entries(ex.fields)) {
@@ -89,8 +90,10 @@
         out.push(C("not_on_page", "block", k, "Not on the page", `The model reported ${label(k)} as “${ev || f.value}”, but that text isn't on the document.`));
         continue;
       }
-      if (MONEY.includes(k) && money(ev) !== f.value) out.push(C("not_on_page", "block", k, "Doesn't match the page", `The page says ${ev}; the model reported ${fmt(f.value)}.`));
+      const same = ex.doc_type === "credit_note" ? Math.abs : x => x;
+      if (MONEY.includes(k) && (money(ev) === null || same(money(ev)) !== same(f.value))) out.push(C("not_on_page", "block", k, "Doesn't match the page", `The page says ${ev}; the model reported ${fmt(f.value)}.`));
       else if (DATES.includes(k) && day(ev) !== f.value) out.push(C("not_on_page", "block", k, "Doesn't match the page", `The page says ${ev}; the model reported ${f.value}.`));
+      else if (![...MONEY, ...DATES, "currency"].includes(k) && !says(ev, f.value)) out.push(C("not_on_page", "block", k, "Doesn't match the page", `The page says ${ev}; the model reported ${f.value}.`));
       else if ((f.confidence ?? 1) < policy.confidence_floor || low.includes(squash(ev))) out.push(C("low_confidence", "warn", k, "Hard to read", `${cap(label(k))} was read with low confidence. Compare it with the page.`));
     }
   }
@@ -115,7 +118,7 @@
   }
   function billedBefore(pl, poId, prior) {
     let n = pl.billed;
-    for (const p of prior) if (p.po === poId && ["needs_approval", "approved", "posted"].includes(p.status)) for (const x of p.lines) if (x.sku === pl.sku) n += x.qty;
+    for (const p of prior) if (p.po === poId && !p.credit && ["needs_approval", "approved", "posted"].includes(p.status)) for (const x of p.lines) if (x.sku === pl.sku) n += x.qty;
     return n;
   }
   function split(ex, vid, policy, earlier, dup, cur, out) {
@@ -137,7 +140,7 @@
     if (!o) { out.push(C("po_unknown", "block", "po_number", "PO not found", `${poId} isn't in the purchasing system.`)); return; }
     if (o.vendor !== vid) { out.push(C("po_wrong_vendor", "block", "po_number", "PO belongs to another vendor", `${poId} was issued to ${master.vendors[o.vendor].name}.`)); return; }
     if (o.status !== "open") { out.push(C("po_closed", "block", "po_number", "PO is closed", `${poId} was closed on ${o.closed_on || "an earlier date"}.`)); return; }
-    const tol = master.policy.price_tolerance_bps, agreed = (ex.short || {}).lines || {};
+    const tol = master.policy.price_tolerance_bps, agreed = (ex.short || {}).lines || {}, here = {};
     ex.lines.forEach((l, i) => {
       l = { ...l, ...(agreed[i] || {}) };
       const pl = o.lines.find(x => x.sku === l.sku);
@@ -146,7 +149,8 @@
         const pct = Math.floor((l.unit_price - pl.price) * 1000 / pl.price);
         out.push(C("po_price", "block", `line:${i}`, "Price above the PO", `${pl.sku}: billed ${fmt(l.unit_price, cur)}, PO price ${fmt(pl.price, cur)} (+${(pct / 10).toFixed(1)}%, tolerance ${(tol / 100).toFixed(0)}%).`));
       }
-      const already = billedBefore(pl, poId, prior);
+      const already = billedBefore(pl, poId, prior) + (here[pl.sku] || 0);
+      here[pl.sku] = (here[pl.sku] || 0) + l.qty;
       if (l.qty > pl.received - already) out.push(C("po_qty", "block", `line:${i}`, "Billed for more than received", `${pl.sku}: billed ${l.qty}, received ${pl.received}, already billed ${already}.`));
     });
   }
@@ -171,11 +175,14 @@
       if (!refused && f.bank_account.value && squash(f.bank_account.value) !== squash(vendor.bank)) out.push(C("bank_changed", "block", "bank_account", "Bank details changed", `The invoice pays to ${f.bank_account.value}; the vendor file has an account ending ${vendor.bank.slice(-4)}.`));
       if (cur !== vendor.currency) out.push(C("currency", "block", "currency", "Wrong currency", `Billed in ${cur}; ${vendor.name} bills in ${vendor.currency}.`));
     }
+    if (!(cur in policy.fx_to_usd)) out.push(C("no_rate", "block", "currency", "No exchange rate", `There is no dollar rate for ${cur}, so approval limits can't be applied.`));
+    if (ex.doc_type !== "credit_note" && f.total.value !== null && f.total.value !== undefined && f.total.value <= 0) out.push(C("not_payable", "block", "total", "Nothing to pay", `The total is ${fmt(f.total.value, cur)}. A credit has to come as a credit note.`));
     let dup = false;
-    const earlier = prior.filter(p => p.status !== "rejected" && !p.later);
-    for (const p of earlier) {
+    const number = normNumber(f.invoice_number.value), earlier = prior.filter(p => !["rejected", "routed"].includes(p.status) && !p.later && !p.booked);
+    for (const p of prior) {
+      if (p.status === "rejected") continue;
       if (p.sha256 === doc.sha256) { out.push(C("dup_exact", "block", "invoice_number", "Exact duplicate", `The same file was received as ${p.id}.`)); dup = true; break; }
-      if (vid && p.vendor === vid && normNumber(p.number) === normNumber(f.invoice_number.value)) { out.push(C("dup_number", "block", "invoice_number", "Already received", `${p.id} has the same vendor and invoice number (${p.number}).`)); dup = true; break; }
+      if (vid && number && p.status !== "routed" && p.vendor === vid && normNumber(p.number) === number) { out.push(C("dup_number", "block", "invoice_number", "Already received", `${p.id} has the same vendor and invoice number (${p.number}).`)); dup = true; break; }
     }
     if (!dup && vid) for (const p of earlier) {
       if (p.vendor === vid && p.total === f.total.value && p.date && f.invoice_date.value && Math.abs(daysBetween(p.date, f.invoice_date.value)) <= 7) {
@@ -207,6 +214,6 @@
     const hit = tiers.find(([lim]) => usd <= lim);
     return { status: "needs_approval", approver: hit ? hit[1] : tiers[tiers.length - 1][1] };
   }
-  const api = { money, day, daysBetween, billedBefore, normNumber, normName, squash, similarity, fmt, matchVendor, amountUsd, run, route, MONEY, DATES, NO_OVERRIDE, NOT_BILLS };
+  const api = { money, day, daysBetween, billedBefore, normNumber, normName, squash, similarity, fmt, matchVendor, amountUsd, run, route, MONEY, DATES, CODES, NO_OVERRIDE, NOT_BILLS };
   if (typeof module !== "undefined") module.exports = api; else root.Rules = api;
 })(typeof window !== "undefined" ? window : globalThis);

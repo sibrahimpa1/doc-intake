@@ -70,7 +70,14 @@ class Guard:
                 m["headers"] = [*m["headers"], *((k, v) for k, v in HEADERS.items() if k not in have)]
             await send(m)
 
-        return await self.app(scope, replay, out)
+        try:
+            return await self.app(scope, replay, out)
+        except UnicodeEncodeError:  # half a character, such as a lone \\ud800: it can't be stored or sent back
+            code, text = 422, b'{"detail":"The text has a broken character."}'
+        except OverflowError:  # an id too large to be one of ours
+            code, text = 404, b'{"detail":"Not found."}'
+        await out({"type": "http.response.start", "status": code, "headers": [(b"content-type", b"application/json")]})
+        await send({"type": "http.response.body", "body": text})
 
 
 def service_app(svc=None):
@@ -292,7 +299,8 @@ def service_app(svc=None):
     @app.get("/api/gl/suggestions")
     def gl_suggestions(x_user: str = Depends(identity)):
         need(x_user, "document.read")
-        return svc.gl_suggestions()
+        with svc._work():  # the worker may have moved documents since
+            return svc.gl_suggestions()
 
     @app.post("/api/gl/apply")
     def gl_apply(doc_ids: list = Body(None), preview: bool = Body(True), x_user: str = Depends(identity)):

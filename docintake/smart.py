@@ -13,6 +13,7 @@ import re
 from datetime import date, timedelta
 from statistics import median
 
+from . import checks
 from .data import ROOT
 
 STOP = {"with", "from", "case", "units", "hours", "labor", "monthly", "annual", "service", "services", "charge", "installed", "replacement"}
@@ -107,7 +108,7 @@ def digest(svc, today: date):
         a = d.get("approver") or "?"
         w = waiting.setdefault(a, {"count": 0, "cents": 0})
         w["count"] += 1
-        w["cents"] += abs(d.get("total") or 0)
+        w["cents"] += abs(checks.amount_usd(svc.queue.items[d["id"]].ex, svc.m)) if d["id"] in svc.queue.items else 0
     old = [d["id"] for d in by.get("exception", []) if d.get("received_at") and date.fromisoformat(d["received_at"][:10]) <= today - timedelta(days=3)]
     due = sorted((d for d in docs if d["_status"] in ("exception", "needs_approval", "approved", "on_hold") and d.get("due")
                   and date.fromisoformat(d["due"]) <= today + timedelta(days=7)), key=lambda d: d["due"])

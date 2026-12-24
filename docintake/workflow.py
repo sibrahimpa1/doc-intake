@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 
 from . import bankcase, checks, matching
 from .parse import day, money
@@ -46,7 +47,7 @@ class Item:
         f = self.ex["fields"]
         return {"id": self.id, "sha256": self.doc["sha256"], "vendor": checks.match_vendor(f["vendor_name"]["value"], f["tax_id"]["value"], master)["id"],
                 "number": f["invoice_number"]["value"], "total": f["total"]["value"], "date": f["invoice_date"]["value"], "po": f["po_number"]["value"],
-                "lines": [{**l, **(self.ex.get("short") or {"lines": {}})["lines"].get(str(i), {})} for i, l in enumerate(self.ex["lines"])], "status": self.status}
+                "lines": [{**l, **(self.ex.get("short") or {"lines": {}})["lines"].get(str(i), {})} for i, l in enumerate(self.ex["lines"])], "status": self.status, "credit": self.ex["doc_type"] == "credit_note"}
 
     def record(self, who, action, detail=""):
         prev = self.log[-1]["hash"] if self.log else "0" * 16
@@ -75,7 +76,8 @@ class Queue:
         self.master, self.extractor, self.ledger = master, extractor, ledger
         self.items: dict = {}
         self.cases: dict = {}
-        self.owed = lambda vendor: 0  # what the ledger owes a vendor; payments.py fills this in
+        self.owed = lambda vendor: 0  # what the ledger owes a vendor; payments.py fills this in, and
+        self.booked = lambda: []  # the bills that reached the ledger some other way
         self.watch = None  # a last look at each checked bill (spend watch in service.py)
 
     # ---------- intake ----------
@@ -89,7 +91,7 @@ class Queue:
 
     def _prior(self, item):
         """What came in before this one. Later bills count too once approved, but only against PO receipts."""
-        out, later = [], False
+        out, later = [{**b, "sha256": None, "total": b["cents"], "po": None, "lines": [], "status": "posted", "booked": True} for b in self.booked()], False
         for other in self.items.values():
             if other is item:
                 later = True
@@ -135,16 +137,18 @@ class Queue:
             raise Denied(f"No field called {str(field)[:40]}.")
         if isinstance(value, (bool, float, list, dict)) or len(str(value)) > 200:
             raise Denied("Send the value as short text.")
-        value = value.strip() if isinstance(value, str) else value
+        value = value.strip() if isinstance(value, str) else value if field in checks.MONEY or value is None else str(value)
         if field in checks.MONEY:
             parsed = money(value) if not isinstance(value, int) else value
             if parsed is None or abs(parsed) > MAX_CENTS:
                 raise Denied("That isn't an amount.")
-            value = parsed
+            value = -abs(parsed) if item.ex["doc_type"] == "credit_note" else parsed
         elif field in checks.DATES:
             value = day(value)
             if value is None:
                 raise Denied("That isn't a date.")
+        elif field in checks.CODES and isinstance(value, str):
+            value = value.upper()
         item.remember(who)
         self._unsettle(item, who)
         old = f["value"]
@@ -168,16 +172,15 @@ class Queue:
             if k == "gl" and v not in self.master["gl"]:
                 raise Denied("That GL account doesn't exist.")
             if k == "qty":
-                try:
-                    v = int(str(v))
-                except ValueError:
+                if not re.fullmatch(r"\s*[+-]?[0-9]{1,9}\s*", str(v)) or abs(int(str(v))) > 1_000_000:
                     raise Denied("That isn't a quantity.")
-                if abs(v) > 1_000_000:
-                    raise Denied("That isn't a quantity.")
+                v = int(str(v))
             if k in ("unit_price", "amount") and (not isinstance(v, int) or isinstance(v, bool)):
                 v = money(v)
             if k in ("unit_price", "amount") and (v is None or abs(v) > MAX_CENTS):
                 raise Denied("That isn't an amount.")
+            if k in ("unit_price", "amount") and item.ex["doc_type"] == "credit_note":
+                v = -abs(v)
             clean[k] = v
         if not clean:
             raise Denied("Nothing to change.")
@@ -216,6 +219,8 @@ class Queue:
         item = self._get(doc_id, "needs_approval")
         if who in item.editors:
             raise Denied("You changed this document, so someone else has to approve it.")
+        if item.doc.get("uploaded_by") == who:
+            raise Denied("You uploaded this bill, so someone else has to approve it.")
         po = self.master["pos"].get(item.ex["fields"]["po_number"]["value"]) or {}
         if who in po.get("received_by", []):
             raise Denied("You recorded the delivery for this order, so someone else has to approve the bill.")

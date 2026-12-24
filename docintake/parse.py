@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date, datetime
 from functools import lru_cache
 
@@ -9,22 +10,22 @@ MONTHS = {m: i + 1 for i, m in enumerate(["jan", "feb", "mar", "apr", "may", "ju
 
 
 def money(text) -> int | None:
-    """'$1,234.50', '1.234,50', '(45.00)' and '-45.00' to cents. None if it isn't an amount."""
+    """'$1,234.50', '1.234,50', '(45.00)', '-45.00' and '45.00CR' to cents. None if it isn't one amount."""
     if text is None:
         return None
     s = str(text).strip()
-    negative = s.startswith("(") or s.startswith("-") or s.endswith("-") or "CR" in s.upper().split()
-    s = re.sub(r"[^\d.,]", "", s)
-    if not re.search(r"\d", s):
+    if not re.search(r"[0-9]", s) or re.search(r"[0-9]\s*[A-Za-z]+\s*[0-9]", s):  # '2 x 45.00' and '1e5' are not one number
         return None
+    negative = bool(re.search(r"^[-−–]|[-−–]$|^[^0-9]*\(|[\s$€£][-−–][$€£]?[0-9]|(^|[^A-Z])CR([^A-Z]|$)", s.upper()))
+    s = re.sub(r"[^0-9.,]", "", s)
     last_dot, last_comma = s.rfind("."), s.rfind(",")
     sep = max(last_dot, last_comma)
-    if sep >= 0 and len(s) - sep - 1 in (1, 2):
-        whole, frac = s[:sep], s[sep + 1:].ljust(2, "0")
-    else:
-        whole, frac = s, "00"
-    whole = re.sub(r"[.,]", "", whole) or "0"
-    cents = int(whole) * 100 + int(frac)
+    whole, frac = (s[:sep], s[sep + 1:]) if sep >= 0 else (s, "")
+    # three digits after the mark are thousands, unless nothing stands before it or the other mark already does thousands
+    if len(frac) == 3 and whole not in ("", "0") and ("," if s[sep] == "." else ".") not in whole:
+        whole, frac = s, ""
+    whole, frac = re.sub(r"[.,]", "", whole) or "0", frac.ljust(3, "0")
+    cents = int(whole) * 100 + int(frac[:2]) + (frac[2] >= "5")
     return -cents if negative else cents
 
 
@@ -34,19 +35,19 @@ def day(text) -> str | None:
         return None
     s = str(text).strip()
     y = mo = d = None
-    m = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", s)
+    m = re.fullmatch(r"([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})", s)
     if m:
         y, mo, d = int(m[1]), int(m[2]), int(m[3])
-    m = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", s)
+    m = re.fullmatch(r"([0-9]{1,2})/([0-9]{1,2})/([0-9]{4})", s)
     if m:
         mo, d, y = int(m[1]), int(m[2]), int(m[3])
-    m = re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", s)
+    m = re.fullmatch(r"([0-9]{1,2})\.([0-9]{1,2})\.([0-9]{4})", s)
     if m:
         d, mo, y = int(m[1]), int(m[2]), int(m[3])
-    m = re.fullmatch(r"([A-Za-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})", s)
+    m = re.fullmatch(r"([A-Za-z]{3})[a-z]*\.? ([0-9]{1,2}),? ([0-9]{4})", s)
     if m and m[1].lower() in MONTHS:
         mo, d, y = MONTHS[m[1].lower()], int(m[2]), int(m[3])
-    if y is None:
+    if y is None or not 1900 <= y <= 2199:
         return None
     try:
         return date(y, mo, d).isoformat()
@@ -59,9 +60,9 @@ def days_between(a: str, b: str) -> int:
 
 
 def norm_number(s) -> str:
-    """Invoice numbers compare without punctuation, case or leading zeros: INV-00418 == inv418."""
-    t = re.sub(r"[^a-z0-9]", "", str(s or "").lower())
-    return re.sub(r"(?<=[a-z])0+(?=\d)", "", t)
+    """Invoice numbers compare without punctuation, case or leading zeros, in any script: INV-00418 == inv418."""
+    t = "".join(c for c in unicodedata.normalize("NFKC", str(s or "")).lower() if c.isalnum())
+    return re.sub(r"(?<![0-9])0+(?=[0-9])", "", t)
 
 
 def norm_name(s) -> str:

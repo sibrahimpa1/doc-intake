@@ -218,4 +218,11 @@ function start() {
   window.addEventListener("hashchange", () => { if (shown === location.hash) return; active = null; ask = null; render(); });
   let w = innerWidth; window.addEventListener("resize", () => { if (innerWidth !== w && ["payments", "overview"].includes(route().view)) { w = innerWidth; render(); } });
   load(); render();
+  /* A second tab: take over what it saved, so the next click here doesn't write over it. */
+  window.addEventListener("storage", e => {
+    const o = e.key === KEY && store.get(KEY);
+    if (!o || o.build !== D.build) return;
+    ui = { ...ui, ...o.ui, user: ui.user }; desk.s = o.s;
+    if (!ask) render();
+  });
 }

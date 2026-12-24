@@ -13,7 +13,7 @@ import re
 from datetime import date, timedelta
 
 from . import checks
-from .bankcase import routing_ok
+from .bankcase import account_ok, routing_ok
 from .parse import days_between, squash
 from .workflow import Denied
 
@@ -181,6 +181,7 @@ class Payments:
         self.bills = {b["id"]: {**b, "status": "open", "run": None} for b in ledger["bills"]}
         self.runs = {}
         queue.owed = lambda vendor: sum(b["cents"] for b in self.bills.values() if b["vendor"] == vendor and b["status"] == "open")
+        queue.booked = lambda: [b for b in self.bills.values() if b["id"] not in queue.items]
 
     @property
     def master(self):
@@ -190,9 +191,10 @@ class Payments:
         """Bills posted from the review desk become payable, at the amount we agreed to pay."""
         for item in self.q.items.values():
             if item.status == "posted" and item.id not in self.bills:
-                f = item.ex["fields"]
-                self.bills[item.id] = {"id": item.id, "vendor": self.q._vendor_of(item), "number": f["invoice_number"]["value"], "date": f["invoice_date"]["value"],
-                                       "due": f["due_date"]["value"] or f["invoice_date"]["value"], "cents": (item.ex.get("short") or {}).get("payable", f["total"]["value"]),
+                f, vid = item.ex["fields"], self.q._vendor_of(item)
+                due = f["due_date"]["value"] or shift(f["invoice_date"]["value"], (self.master["vendors"].get(vid) or {"terms": 0})["terms"])
+                self.bills[item.id] = {"id": item.id, "vendor": vid, "number": f["invoice_number"]["value"], "date": f["invoice_date"]["value"],
+                                       "due": due, "cents": (item.ex.get("short") or {}).get("payable", f["total"]["value"]),
                                        "currency": f["currency"]["value"], "status": "open", "run": None}
 
     def hold(self, b):
@@ -207,6 +209,8 @@ class Payments:
             return f"Bank change {c['id']}"
         if v["currency"] == "USD" and not routing_ok(v["bank"]):
             return "Routing number is wrong"
+        if v["currency"] == "USD" and not account_ok(v["bank"]):
+            return "Account number is wrong"
         return None
 
     def usd(self, b):
@@ -306,6 +310,8 @@ class Payments:
             return "You prepared this run, so someone else has to release it."
         if r["total"] > user["limit_cents"]:
             return f"Above your limit of {checks.fmt(user['limit_cents'])}." if user["limit_cents"] else f"{user['role']}s can't release payments."
+        if r["date"] < self.master["policy"]["today"]:
+            return "Its payment day has passed. Cancel it and prepare a new one."
         for p in r["payments"]:
             v = self.master["vendors"][p["vendor"]]
             if squash(v["bank"]) != squash(p["account"]) or (v.get("bank_from") and r["date"] < v["bank_from"]):

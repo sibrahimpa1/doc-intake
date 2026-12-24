@@ -339,7 +339,7 @@ class Service:
 
         u = self.roles.require(who, "intake.run")
         d = pdf_document(blob, name=filename)
-        d.update(received_at=datetime.fromtimestamp(self.s.clock(), timezone.utc).isoformat(timespec="minutes")[:16], sender=u["name"], truth={})
+        d.update(received_at=datetime.fromtimestamp(self.s.clock(), timezone.utc).isoformat(timespec="minutes")[:16], sender=u["name"], uploaded_by=who, truth={})
         with self._work():
             if self.s.get("uploads", d["id"]):
                 return {"id": d["id"], "duplicate": True, "job": None}
@@ -434,7 +434,7 @@ class Service:
         u = self.roles.require(who, "bank.decide" if step == "decide" else "bank.call")
         with self._work():
             c = getattr(self.queue, step)(target, who, *args)
-            self._saved([i for i in self.queue.items.values() if i.id in c["docs"] or (i.status != "posted" and i.ex["fields"]["bank_account"]["value"] == c["account"])])
+            self._saved([i for i in self.queue.items.values() if i.id in c["docs"] or (i.status != "posted" and checks.squash(i.ex["fields"]["bank_account"]["value"]) == checks.squash(c["account"]))])
             self.audit.record(who, f"bank.{step}", c["id"], {"vendor": c["vendor"], "account": f"ending {c['account'][-4:]}", "status": c["status"], "calls": len(c["calls"])}, role=u["role"])
             return dict(c)
 
