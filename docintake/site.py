@@ -13,7 +13,7 @@ KEEP = ("id", "title", "file", "sha256", "received_at", "source", "sender", "pag
 
 def build(queue, score: dict, out: Path, svc=None) -> Path:
     docs = [{**{k: i.doc[k] for k in KEEP}, "raw": i.raw} for i in queue.items.values()]
-    data = json.dumps({"master": master(), "docs": docs, "score": score, "svc": ops_payload(svc)}, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    data = json.dumps({"master": master(), "docs": docs, "score": score, "svc": ops_payload(svc)}, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     html = (WEB / "index.html").read_text(encoding="utf-8")
     for mark, name in (("/*__CSS__*/", "style.css"), ("/*__RULES__*/", "rules.js"), ("/*__APP__*/", "app.js"), ("/*__OPS__*/", "ops.js")):
         html = html.replace(mark, (WEB / name).read_text(encoding="utf-8"))

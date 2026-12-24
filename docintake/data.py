@@ -20,9 +20,24 @@ def recording(doc_id: str) -> dict:
     return json.loads((ROOT / "recordings" / f"{doc_id}.json").read_text())
 
 
+class CannotExtract(Exception):
+    """The model can't read this document, and trying again won't help."""
+
+
+FIELDS = ("vendor_name", "tax_id", "invoice_number", "invoice_date", "due_date", "po_number", "currency", "subtotal", "tax", "shipping", "total", "bank_account")
+
+
+def blank(doc_id: str) -> dict:
+    """An empty reading: every required field is missing, so a person keys the document in."""
+    return {"id": doc_id, "model": "none: manual entry", "doc_type": "invoice", "fields": {k: {"value": None, "evidence": None, "confidence": 1.0} for k in FIELDS}, "lines": []}
+
+
 class ReplayExtractor:
-    """Recorded model output, so the demo and CI need no API key."""
+    """Recorded model output, so the demo and CI need no API key. An uploaded sample finds its recording by content."""
     name = "replay"
 
     def extract(self, doc: dict) -> dict:
-        return copy.deepcopy(recording(doc["id"]))
+        known = doc["id"] if (ROOT / "recordings" / f"{doc['id']}.json").exists() else next((d["id"] for d in corpus() if d["sha256"] == doc.get("sha256")), None)
+        if not known:
+            raise CannotExtract("No recorded reading for this file")
+        return {**copy.deepcopy(recording(known)), "id": doc["id"]}

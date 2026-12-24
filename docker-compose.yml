@@ -1,26 +1,34 @@
-# One command: docker compose up. The API and the worker share one SQLite file on a volume.
-# For Postgres, point the store at it (the schema in platform/store.py runs unchanged with the noted types).
+# docker compose up. The API and the worker share one SQLite file on a volume.
+# This is the local setup: it listens on this machine only and accepts the X-User header.
+# On a server set DOCINTAKE_AUTH=keys and a webhook secret of your own in .env, and put TLS in front.
 x-env: &env
   PRODUCT_LIVE: "${PRODUCT_LIVE:-0}"
   DOCINTAKE_DB: /data/docintake.db
-  DOCINTAKE_AUTH: "${DOCINTAKE_AUTH:-dev}"          # "keys": only X-API-Key is accepted
-  DOCINTAKE_WEBHOOK_SECRET: "${DOCINTAKE_WEBHOOK_SECRET:-dev-webhook-secret}"
+  DOCINTAKE_AUTH: "${DOCINTAKE_AUTH:-dev}"
+  DOCINTAKE_WEBHOOK_SECRET: "${DOCINTAKE_WEBHOOK_SECRET:-}"
   ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
-  QBO_CLIENT_ID: "${QBO_CLIENT_ID:-}"
-  QBO_REALM_ID: "${QBO_REALM_ID:-}"
+x-app: &app
+  build: .
+  volumes: ["docket-data:/data"]
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
 services:
   api:
-    build: .
-    ports: ["8000:8000"]
-    volumes: ["docket-data:/data"]
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
     environment: *env
   worker:
-    build: .
+    <<: *app
     command: ["python", "-m", "docintake", "worker"]
-    volumes: ["docket-data:/data"]
+    stop_grace_period: 30s
+    healthcheck: {disable: true}
     environment:
       <<: *env
       DOCINTAKE_DIGEST_HOUR: "8"
-    depends_on: [api]
+    depends_on:
+      api: {condition: service_healthy}
 volumes:
   docket-data:

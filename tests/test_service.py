@@ -68,7 +68,8 @@ def test_api(svc):
     from docintake.api import service_app
 
     c = TestClient(service_app(svc))
-    assert c.get("/api/health").json()["audit"]["ok"]
+    assert c.get("/api/health").json() == {"ok": True} and c.get("/api/ready").status_code == 200
+    assert c.get("/api/audit", headers={"X-User": "ivy"}).json()["verify"]["ok"]
     assert c.get("/api/jobs", headers={"X-User": "maya"}).status_code == 403
     assert c.get("/api/jobs", headers={"X-User": "ivy"}).json()["counts"]["dead"] == 1
     r = c.post("/api/documents/D-1009/approve", headers={"X-User": "maya"})

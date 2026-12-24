@@ -7,11 +7,15 @@ license = {text = "MIT"}
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "fastapi<0.130", "httpx", "python-multipart"]
-live = ["fastapi<0.130", "uvicorn", "python-multipart", "pypdf>=4", "anthropic>=1,<2"]
+dev = ["pytest>=7", "fastapi<0.130", "starlette<0.50", "httpx<0.29", "python-multipart>=0.0.20,<0.1", "pypdf>=6.4,<8"]
+serve = ["fastapi<0.130", "starlette<0.50", "uvicorn>=0.30,<1", "python-multipart>=0.0.20,<0.1", "pypdf>=6.4,<8"]
+live = ["docintake[serve]", "anthropic>=1,<2"]
 
 [tool.setuptools]
-packages = ["docintake"]
+packages = ["docintake", "docintake.platform"]
+
+[tool.setuptools.package-data]
+docintake = ["web/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

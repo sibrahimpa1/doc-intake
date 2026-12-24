@@ -1,5 +1,6 @@
-"""Append-only audit log. Each entry carries the hash of the one before it, so editing or deleting
-any past entry breaks every hash after it and verify() names the first broken entry."""
+"""Append-only audit log. Each entry carries the hash of the one before it, so editing or removing an entry
+breaks the chain from there and verify() names the first broken one. Cutting off the newest entries leaves a
+valid shorter chain: keep the head hash somewhere else (head() returns it) to notice that too."""
 import hashlib
 import json
 
@@ -16,7 +17,7 @@ class Audit:
         self.s = store
 
     def record(self, actor, action, target=None, detail=None, role=None):
-        with self.s.lock:
+        with self.s.tx():  # read the last hash and append in one step, also across processes
             last = self.s.x("SELECT hash FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
             prev = last[0] if last else GENESIS
             at = self.s.clock()
@@ -32,6 +33,10 @@ class Audit:
             q, a = q + " WHERE target=?", [target]
         rows = self.s.x(q + " ORDER BY seq DESC LIMIT ?", a + [limit]).fetchall()
         return [dict(r, detail=json.loads(r["detail"])) for r in rows]
+
+    def head(self):
+        r = self.s.x("SELECT seq, hash FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
+        return {"seq": r["seq"], "hash": r["hash"]} if r else {"seq": 0, "hash": GENESIS}
 
     def verify(self):
         prev = GENESIS

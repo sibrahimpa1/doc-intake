@@ -156,13 +156,13 @@
       if (cur !== vendor.currency) out.push(C("currency", "block", "currency", "Wrong currency", `Billed in ${cur}; ${vendor.name} bills in ${vendor.currency}.`));
     }
     let dup = false;
-    for (const p of prior) {
-      if (p.status === "rejected") continue;
+    const earlier = prior.filter(p => p.status !== "rejected" && !p.later);
+    for (const p of earlier) {
       if (p.sha256 === doc.sha256) { out.push(C("dup_exact", "block", "invoice_number", "Exact duplicate", `The same file was received as ${p.id}.`)); dup = true; break; }
       if (vid && p.vendor === vid && normNumber(p.number) === normNumber(f.invoice_number.value)) { out.push(C("dup_number", "block", "invoice_number", "Already received", `${p.id} has the same vendor and invoice number (${p.number}).`)); dup = true; break; }
     }
-    if (!dup && vid) for (const p of prior) {
-      if (p.status !== "rejected" && p.vendor === vid && p.total === f.total.value && p.date && f.invoice_date.value && Math.abs(daysBetween(p.date, f.invoice_date.value)) <= 7) {
+    if (!dup && vid) for (const p of earlier) {
+      if (p.vendor === vid && p.total === f.total.value && p.date && f.invoice_date.value && Math.abs(daysBetween(p.date, f.invoice_date.value)) <= 7) {
         out.push(C("dup_soft", "warn", "total", "Possible duplicate", `${p.id} from this vendor has the same amount within a week.`));
         break;
       }

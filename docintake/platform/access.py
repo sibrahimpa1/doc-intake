@@ -6,6 +6,7 @@ are signed with HMAC-SHA256 over "<timestamp>.<body>", must be fresh (5 minutes)
 per event id, so a replayed or forged push does nothing."""
 import hashlib
 import hmac
+import math
 import secrets
 
 
@@ -46,6 +47,8 @@ class RateLimit:
 
     def take(self, who):
         now = self.clock()
+        if len(self.buckets) > 5000:  # callers idle for a minute have a full bucket again: forget them
+            self.buckets = {k: v for k, v in self.buckets.items() if now - v[1] < 60}
         tokens, at = self.buckets.get(who, (float(self.per_minute), now))
         tokens = min(float(self.per_minute), tokens + (now - at) * self.per_minute / 60.0)
         if tokens < 1:
@@ -63,32 +66,38 @@ class Webhooks:
     WINDOW = 300
 
     def __init__(self, store, secret):
-        self.s, self.secret = store, secret
+        self.s, self.secret = store, secret  # no secret: every push is refused
 
     def _log(self, source, event_id, outcome, reason=None):
         self.s.x("INSERT INTO webhook_events (at, source, event_id, outcome, reason) VALUES (?,?,?,?,?)", (self.s.clock(), source, event_id, outcome, reason))
 
     def check(self, source, timestamp, signature, body: bytes, event_id):
         """accepted, duplicate or rejected (with the reason). Only an accepted event should start work."""
+        event_id = event_id[:200] if isinstance(event_id, str) else None
+        if not self.secret:
+            return "rejected", "webhooks aren't set up: set DOCINTAKE_WEBHOOK_SECRET"
         try:
             ts = float(timestamp)
+            if not math.isfinite(ts):
+                raise ValueError
         except (TypeError, ValueError):
             self._log(source, event_id, "rejected", "no timestamp")
             return "rejected", "no timestamp"
         if abs(self.s.clock() - ts) > self.WINDOW:
             self._log(source, event_id, "rejected", "stale timestamp")
             return "rejected", "stale timestamp"
-        if not signature or not hmac.compare_digest(sign(self.secret, timestamp, body), signature):
+        if not signature or not hmac.compare_digest(sign(self.secret, timestamp, body).encode(), str(signature).encode()):
             self._log(source, event_id, "rejected", "bad signature")
             return "rejected", "bad signature"
         if not event_id:
             self._log(source, event_id, "rejected", "no event id")
             return "rejected", "no event id"
-        if self.s.x("SELECT 1 FROM webhook_events WHERE source=? AND event_id=? AND outcome='accepted'", (source, event_id)).fetchone():
-            self._log(source, event_id, "duplicate")
-            return "duplicate", None
-        self._log(source, event_id, "accepted")
-        return "accepted", None
+        with self.s.tx():
+            if self.s.x("SELECT 1 FROM webhook_events WHERE source=? AND event_id=? AND outcome='accepted'", (source, event_id)).fetchone():
+                self._log(source, event_id, "duplicate")
+                return "duplicate", None
+            self._log(source, event_id, "accepted")
+            return "accepted", None
 
     def recent(self, limit=50):
         return [dict(r) for r in self.s.x("SELECT * FROM webhook_events ORDER BY seq DESC LIMIT ?", (limit,))]

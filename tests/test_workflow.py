@@ -116,18 +116,21 @@ def test_api_flow():
     pytest.importorskip("httpx")
     from fastapi.testclient import TestClient
 
-    from docintake.api import make_app
+    from docintake.api import service_app
+    from docintake.service import Service
 
-    q = run_queue()
-    c = TestClient(make_app(q))
-    i = find(q, "Model misread the total")
-    assert c.get("/queue", params={"status": "exception"}).status_code == 200
-    r = c.post(f"/docs/{i.id}/correct", json={"field": "total", "value": "1,183.00"}, headers={"X-User": "maya"})
+    s = Service()
+    s.run_intake()
+    c = TestClient(service_app(s))
+    doc = f"/api/documents/{find(s.queue, 'Model misread the total').id}"
+    assert c.get("/api/documents", params={"status": "exception"}, headers={"X-User": "maya"}).status_code == 200
+    r = c.post(f"{doc}/correct", json={"field": "total", "value": "1,183.00"}, headers={"X-User": "maya"})
     assert r.json()["status"] == "needs_approval"
-    assert c.post(f"/docs/{i.id}/approve", headers={"X-User": "maya"}).status_code == 403
-    assert c.post(f"/docs/{i.id}/approve", headers={"X-User": "tom"}).json()["status"] == "approved"
-    assert c.post(f"/docs/{i.id}/post", headers={"X-User": "tom"}).json()["posted_ref"]
-    assert c.get("/docs/D-9999").status_code == 404
+    assert c.post(f"{doc}/approve", headers={"X-User": "maya"}).status_code == 403
+    assert c.post(f"{doc}/approve", headers={"X-User": "tom"}).json()["status"] == "approved"
+    s.jobs.run_due()
+    assert c.get(doc, headers={"X-User": "tom"}).json()["posted_ref"]
+    assert c.get("/api/documents/D-9999", headers={"X-User": "tom"}).status_code == 404
 
 
 def test_real_pdf_text_layer():

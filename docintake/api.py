@@ -1,23 +1,26 @@
-"""The service a team would run: upload, queue, review actions, posting.
+"""The HTTP API over service.Service.
 
-    pip install -e ".[live]"
-    ANTHROPIC_API_KEY=... DOCINTAKE_LIVE=1 uvicorn docintake.api:app --port 8000
+    DOCINTAKE_SERVICE=1 uvicorn docintake.api:service --port 8000
 
-The X-User header stands in for your SSO; put a real identity provider in front before going live.
-"""
+Callers send an API key. For local work DOCINTAKE_AUTH=dev also accepts an X-User header, which stands in
+for your identity provider; it is off unless you ask for it."""
 from __future__ import annotations
 
+import json
 import os
-import tempfile
 
-from .data import ReplayExtractor, corpus, master
-from .ledger import SandboxLedger
-from .workflow import Denied, Queue
+from .workflow import Denied
 
 try:
     from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request, UploadFile
+    from fastapi.responses import Response
 except ImportError:  # pragma: no cover
     FastAPI = None
+
+MAX_BODY = 256 * 1024
+MAX_UPLOAD = 11 * 1024 * 1024
+HEADERS = {b"x-content-type-options": b"nosniff", b"x-frame-options": b"DENY", b"referrer-policy": b"no-referrer", b"cache-control": b"no-store",
+           b"content-security-policy": b"default-src 'none'; frame-ancestors 'none'"}
 
 
 def view(item, full=False) -> dict:
@@ -29,100 +32,58 @@ def view(item, full=False) -> dict:
     return out
 
 
-def make_app(queue=None, extractor=None):
-    app = FastAPI(title="AP intake")
-    q = queue or Queue(master(), extractor or ReplayExtractor(), SandboxLedger())
+class Guard:
+    """Outermost layer: caps the request body while it streams in, and puts the security headers on every answer."""
 
-    def act(fn, *a, **kw):
-        try:
-            return view(fn(*a, **kw), True)
-        except Denied as e:
-            raise HTTPException(403, str(e))
-        except KeyError:
-            raise HTTPException(404, "No such document.")
+    def __init__(self, app):
+        self.app = app
 
-    @app.get("/queue")
-    def queue_list(status: str = None):
-        return [view(i) for i in q.items.values() if not status or i.status == status]
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        limit = MAX_UPLOAD if scope["path"] == "/api/documents" else MAX_BODY
+        chunks, size, more = [], 0, scope["method"] not in ("GET", "HEAD", "OPTIONS")
+        while more:
+            m = await receive()
+            if m["type"] == "http.disconnect":
+                return None
+            size += len(m.get("body", b""))
+            if size > limit:
+                await send({"type": "http.response.start", "status": 413, "headers": [(b"content-type", b"application/json"), *HEADERS.items()]})
+                return await send({"type": "http.response.body", "body": b'{"detail":"The request is too large."}'})
+            chunks.append(m.get("body", b""))
+            more = m.get("more_body", False)
+        body, sent = b"".join(chunks), False
 
-    @app.get("/docs/{doc_id}")
-    def doc(doc_id: str):
-        if doc_id not in q.items:
-            raise HTTPException(404, "No such document.")
-        return view(q.items[doc_id], True)
+        async def replay():
+            nonlocal sent
+            if sent:
+                return await receive()
+            sent = True
+            return {"type": "http.request", "body": body, "more_body": False}
 
-    @app.post("/docs/{doc_id}/correct")
-    def correct(doc_id: str, field: str = Body(...), value=Body(...), x_user: str = Header(...)):
-        return act(q.correct, doc_id, x_user, field, value)
+        async def out(m):
+            if m["type"] == "http.response.start":
+                have = {k.lower() for k, _ in m["headers"]}
+                m["headers"] = [*m["headers"], *((k, v) for k, v in HEADERS.items() if k not in have)]
+            await send(m)
 
-    @app.post("/docs/{doc_id}/override")
-    def override(doc_id: str, check: str = Body(...), reason: str = Body(...), callback_ref: str = Body(None), x_user: str = Header(...)):
-        return act(q.override, doc_id, x_user, check, reason, callback_ref)
+        return await self.app(scope, replay, out)
 
-    @app.post("/docs/{doc_id}/approve")
-    def approve(doc_id: str, x_user: str = Header(...)):
-        return act(q.approve, doc_id, x_user)
-
-    @app.post("/docs/{doc_id}/reject")
-    def reject(doc_id: str, reason: str = Body(..., embed=True), x_user: str = Header(...)):
-        return act(q.reject, doc_id, x_user, reason)
-
-    @app.post("/docs/{doc_id}/hold")
-    def hold(doc_id: str, reason: str = Body("", embed=True), x_user: str = Header(...)):
-        return act(q.hold, doc_id, x_user, reason)
-
-    @app.post("/docs/{doc_id}/release")
-    def release(doc_id: str, x_user: str = Header(...)):
-        return act(q.release, doc_id, x_user)
-
-    @app.post("/docs/{doc_id}/post")
-    def post(doc_id: str, x_user: str = Header(...)):
-        return act(q.post, doc_id, x_user)
-
-    @app.post("/upload")
-    async def upload(file: UploadFile):
-        from .extract import pdf_document
-
-        blob = await file.read()
-        if not blob.startswith(b"%PDF"):
-            raise HTTPException(415, "Send a PDF.")
-        with tempfile.NamedTemporaryFile(suffix=".pdf") as t:
-            t.write(blob)
-            t.flush()
-            doc = pdf_document(t.name, source="upload")
-        return view(q.ingest({**doc, "received_at": "", "truth": {}}), True)
-
-    app.state.queue = q
-    return app
-
-
-def _live():
-    from .extract import ClaudeExtractor
-
-    return make_app(extractor=ClaudeExtractor())
-
-
-def demo_app():
-    q = Queue(master(), ReplayExtractor(), SandboxLedger())
-    for d in corpus():
-        q.ingest(d)
-    return make_app(q)
-
-
-app = (_live() if os.environ.get("DOCINTAKE_LIVE") == "1" else demo_app()) if FastAPI else None
-
-
-# ---------- the full service: intake, jobs, audit, integrations, settings ----------
 
 def service_app(svc=None):
-    """The production API over service.Service. X-User stands in for SSO (map your IdP's user to a role)."""
+    """Every route checks who is calling, then the role, then the rule in workflow.py."""
+    from .extract import BadDocument
+    from .platform.access import RateLimit
     from .platform.auth import Forbidden
     from .platform.logs import RECENT
     from .platform.store import Conflict
     from .service import Service
 
     svc = svc or Service()
-    app = FastAPI(title="Docket document processing", version="2.0")
+    app = FastAPI(title="Docket", version="3.0", docs_url=None, redoc_url=None, openapi_url="/api/openapi.json" if svc.allow_user_header else None)
+    app.add_middleware(Guard)
+    strangers = RateLimit(svc.s.clock, 30)  # per address, for requests that don't prove who they are
 
     def guard(fn, *a, **kw):
         try:
@@ -133,39 +94,68 @@ def service_app(svc=None):
             raise HTTPException(403, str(e))
         except Denied as e:
             raise HTTPException(409, str(e))
+        except BadDocument as e:
+            raise HTTPException(422, str(e))
         except KeyError:
             raise HTTPException(404, "Not found.")
 
     def need(user, perm):
         guard(svc.roles.require, user, perm)
 
-    def identity(x_api_key: str = Header(None), x_user: str = Header(None)):
-        """Who is calling: an API key (scripts, integrations) or, in development, the X-User header that stands in for SSO."""
-        who = svc.keys.verify(x_api_key) if x_api_key else (x_user if svc.allow_user_header else None)
-        if not who:
-            raise HTTPException(401, "Send a valid X-API-Key." if x_api_key or not svc.allow_user_header else "Send X-API-Key or X-User.")
-        wait = svc.limits.take(who)
+    def slow_down(wait):
         if wait:
             raise HTTPException(429, f"Too many requests; try again in {wait} s.", headers={"Retry-After": str(max(1, int(wait + 0.999)))})
+
+    def address(request):
+        return request.client.host if request.client else "?"
+
+    def identity(request: Request, x_api_key: str = Header(None), x_user: str = Header(None)):
+        """Who is calling: an API key or, in development, the X-User header that stands in for SSO."""
+        who = svc.keys.verify(x_api_key) if x_api_key else (x_user if svc.allow_user_header and x_user in svc.roles.users else None)
+        if not who:
+            slow_down(strangers.take(address(request)))
+            raise HTTPException(401, "Send a valid X-API-Key." if x_api_key or not svc.allow_user_header else "Send X-API-Key or a known X-User.")
+        slow_down(svc.limits.take(who))
         return who
 
+    # ---------- is it up ----------
     @app.get("/api/health")
     def health():
-        return {"ok": True, "jobs": svc.jobs.counts(), "audit": svc.audit.verify()}
+        return {"ok": True}
 
+    @app.get("/api/ready")
+    def ready():
+        """Up and able to write: the database answers and its schema is current."""
+        from .platform.store import SCHEMA_VERSION
+        try:
+            with svc.s.tx():
+                ok = svc.s.schema_version() == SCHEMA_VERSION
+        except Exception:  # noqa: BLE001 - any database error means not ready
+            ok = False
+        if not ok:
+            raise HTTPException(503, "The database isn't ready.")
+        return {"ok": True}
+
+    # ---------- documents ----------
     @app.get("/api/types")
-    def types():
-        return svc.snapshot()["types"]
+    def types(x_user: str = Depends(identity)):
+        need(x_user, "document.read")
+        return svc.types()
 
     @app.get("/api/documents")
     def documents(status: str = None, type: str = None, vendor: str = None, q: str = None, limit: int = 50, offset: int = 0, x_user: str = Depends(identity)):
         need(x_user, "document.read")
         return svc.find(status, type, vendor, q, limit, max(0, offset))
 
+    @app.post("/api/documents", status_code=202)
+    def upload(file: UploadFile, x_user: str = Depends(identity)):
+        """A PDF. It is read by a job; poll the document or run the jobs to see the result."""
+        return guard(svc.upload, x_user, file.filename or "upload.pdf", file.file.read())
+
     @app.get("/api/export/{what}.csv")
     def export(what: str, status: str = None, type: str = None, x_user: str = Depends(identity)):
-        from fastapi.responses import Response
-
+        if what not in ("documents", "audit"):
+            raise HTTPException(404, "Not found.")
         need(x_user, "audit.read" if what == "audit" else "document.read")
         filters = {k: v for k, v in (("status", status), ("type", type)) if v}
         body = guard(svc.export_csv, what, **filters)
@@ -185,17 +175,25 @@ def service_app(svc=None):
         if action == "post":
             return guard(svc.post, x_user, doc_id)
         if action == "correct_line":
-            return view(guard(svc.act, x_user, "correct_line", doc_id, int(body.get("index", -1)), body.get("changes") or {}, expect_version=if_match), True)
-        if action in ("filed", "rejected") and doc_id in svc.other:
+            index, changes = body.get("index"), body.get("changes")
+            if type(index) is not int or not isinstance(changes, dict):
+                raise HTTPException(422, "Send index (a whole number) and changes (an object).")
+            return view(guard(svc.act, x_user, "correct_line", doc_id, index, changes, expect_version=if_match), True)
+        if action in ("filed", "rejected"):
             o = guard(svc.file_other, x_user, doc_id, action, body.get("note", ""))
             return {"id": doc_id, "status": o["status"]}
         args = {"correct": ("field", "value"), "override": ("check", "reason", "callback_ref"), "reject": ("reason",), "hold": ("reason",),
                 "approve": (), "release": ()}.get(action)
         if args is None:
             raise HTTPException(404, "No such action.")
-        item = guard(svc.act, x_user, action, doc_id, *[body.get(a) for a in args], expect_version=if_match)
-        return view(item, True)
+        values = [body.get(a) for a in args]
+        if any(v is not None and (not isinstance(v, (str, int)) or len(str(v)) > 1000) for v in values):
+            raise HTTPException(422, f"Send {', '.join(args)} as text of at most 1,000 characters.")
+        if action != "correct":
+            values = [None if v is None else str(v) for v in values]
+        return view(guard(svc.act, x_user, action, doc_id, *values, expect_version=if_match), True)
 
+    # ---------- jobs, audit, settings ----------
     @app.post("/api/intake/run")
     def intake(x_user: str = Depends(identity)):
         return guard(svc.run_intake, x_user)
@@ -215,18 +213,18 @@ def service_app(svc=None):
         need(x_user, "jobs.manage")
         if what not in ("retry", "drop"):
             raise HTTPException(404, "retry or drop")
-        getattr(svc.jobs, what)(job_id, x_user)
+        guard(getattr(svc.jobs, what), job_id, x_user)
         return svc.jobs.get(job_id)
 
     @app.get("/api/audit")
     def audit(target: str = None, x_user: str = Depends(identity)):
         need(x_user, "audit.read")
-        return {"verify": svc.audit.verify(), "entries": svc.audit.entries(target)}
+        return {"verify": svc.audit.verify(), "head": svc.audit.head(), "entries": svc.audit.entries(target)}
 
     @app.get("/api/settings")
     def settings(x_user: str = Depends(identity)):
         need(x_user, "document.read")
-        return svc.snapshot()["settings"]
+        return svc.settings()
 
     @app.put("/api/settings/{key}")
     def set_setting(key: str, value=Body(..., embed=True), x_user: str = Depends(identity)):
@@ -255,6 +253,7 @@ def service_app(svc=None):
     def digest(x_user: str = Depends(identity)):
         return guard(svc.digest, x_user)
 
+    # ---------- machine access ----------
     @app.get("/api/keys")
     def keys(x_user: str = Depends(identity)):
         need(x_user, "settings.edit")
@@ -271,12 +270,13 @@ def service_app(svc=None):
 
     @app.post("/api/webhooks/{source}")
     async def webhook(source: str, request: Request, x_docket_timestamp: str = Header(None), x_docket_signature: str = Header(None)):
+        slow_down(strangers.take(f"webhook:{address(request)}"))
         body = await request.body()
         try:
-            event = __import__("json").loads(body or b"{}").get("id")
+            event = json.loads(body or b"{}")
         except ValueError:
             event = None
-        r = guard(svc.push, source, x_docket_timestamp, x_docket_signature, body, event)
+        r = guard(svc.push, source, x_docket_timestamp, x_docket_signature, body, event.get("id") if isinstance(event, dict) else None)
         if r["outcome"] == "rejected":
             raise HTTPException(401, r["reason"])
         return r
@@ -295,15 +295,25 @@ def service_app(svc=None):
     return app
 
 
-def _service():
-    from .platform import logs
+def open_service():
+    """The service as the environment describes it. Header sign-in must be asked for by name."""
     from .platform.store import Store
     from .service import Service
 
-    logs.setup(stream=__import__("sys").stdout)
-    svc = Service(Store(os.environ.get("DOCINTAKE_DB", "var/docintake.db")))
-    svc.run_intake()
-    return service_app(svc)
+    extractor = None
+    if os.environ.get("PRODUCT_LIVE") == "1" and os.environ.get("ANTHROPIC_API_KEY"):
+        from .extract import ClaudeExtractor
+        extractor = ClaudeExtractor()
+    return Service(Store(os.environ.get("DOCINTAKE_DB", "var/docintake.db")), extractor=extractor, auth=os.environ.get("DOCINTAKE_AUTH", "keys"))
+
+
+def _service():
+    import sys
+
+    from .platform import logs
+
+    logs.setup(stream=sys.stdout)
+    return service_app(open_service())
 
 
 service = _service() if FastAPI and os.environ.get("DOCINTAKE_SERVICE") == "1" else None

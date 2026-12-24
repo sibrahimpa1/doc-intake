@@ -1,7 +1,8 @@
 """python -m docintake demo              run the mailbox through the checks, print the scorecard, build site/
 python -m docintake doc D-1018          one document: what was read and what the checks said
 python -m docintake extract FILE.pdf    live: read a PDF with Claude and check it (needs ANTHROPIC_API_KEY)
-python -m docintake worker [--once]     the background worker: runs due jobs, polls intake, sends the morning digest"""
+python -m docintake worker [--once]     the background worker: runs due jobs, polls intake, sends the morning digest
+python -m docintake key dana [LABEL]    create the first API key for a user, on the machine that holds the database"""
 from __future__ import annotations
 
 import argparse
@@ -22,38 +23,69 @@ def show(item):
 def worker(once=False, interval=5.0) -> int:
     """Runs next to the API on the same database. Polls intake every few minutes (push webhooks add polls
     in between), runs whatever jobs are due, and queues the morning digest once a day after digest_hour."""
+    import logging
     import os
+    import signal
     import sys
+    import threading
     import time
 
+    from .api import open_service
     from .platform import logs
-    from .platform.store import Store
-    from .service import Service
 
     logs.setup(stream=sys.stdout)
-    svc = Service(Store(os.environ.get("DOCINTAKE_DB", "var/docintake.db")))
+    stop, log = threading.Event(), logging.getLogger("worker")
+    if threading.current_thread() is threading.main_thread():  # finish the job in hand, then leave
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, lambda *_: stop.set())
+    svc = open_service()
     poll_every, last_poll = float(os.environ.get("DOCINTAKE_POLL_SECONDS", "300")), 0.0
-    while True:
+    while not stop.is_set():
         now = time.time()
-        if now - last_poll >= poll_every:
-            for src in ("gmail", "drive", "upload"):
-                svc.jobs.enqueue("intake.poll", {"source": src})
-            last_poll = now
-        if time.localtime(now).tm_hour >= int(os.environ.get("DOCINTAKE_DIGEST_HOUR", "8")):
-            svc.schedule_digest(time.strftime("%Y-%m-%d", time.localtime(now)))
-        ran = svc.jobs.run_due()
+        try:
+            if now - last_poll >= poll_every:
+                for src in ("gmail", "drive", "upload"):
+                    svc.jobs.enqueue("intake.poll", {"source": src})
+                last_poll = now
+            if time.localtime(now).tm_hour >= int(os.environ.get("DOCINTAKE_DIGEST_HOUR", "8")):
+                svc.schedule_digest(time.strftime("%Y-%m-%d", time.localtime(now)))
+            ran = svc.jobs.run_due(stop=stop.is_set)
+        except Exception as e:  # noqa: BLE001 - a locked database must not end the worker
+            if once:
+                raise
+            log.error("worker pass failed", extra={"ctx": {"error": f"{type(e).__name__}: {e}"}})
+            ran = []
         if once:
             print(json.dumps({"ran": len(ran), "jobs": svc.jobs.counts()}))
             return 0
-        time.sleep(interval)
+        stop.wait(interval)
+    log.info("worker stopped")
+    return 0
+
+
+def first_key(user, label) -> int:
+    """Whoever can run this can read the database anyway, so it needs no key itself."""
+    from .api import open_service
+    from .platform.auth import Forbidden
+
+    svc = open_service()
+    try:
+        k = svc.keys.create(user, label or "first key", "console")
+    except Forbidden:
+        print(f"No user called {user}. Users: {', '.join(svc.roles.users)}")
+        return 1
+    svc.audit.record("console", "apikey.created", f"key:{k['id']}", {"acts_as": user, "label": k["label"]})
+    print(k["key"])
+    return 0
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="docintake")
-    ap.add_argument("cmd", choices=["demo", "doc", "extract", "worker"])
+    ap.add_argument("cmd", choices=["demo", "doc", "extract", "worker", "key"])
     ap.add_argument("--once", action="store_true", help="worker: one pass, then exit")
     ap.add_argument("--interval", type=float, default=5.0, help="worker: seconds between passes")
     ap.add_argument("arg", nargs="?")
+    ap.add_argument("label", nargs="?")
     ap.add_argument("--site", default="site/index.html")
     a = ap.parse_args(argv)
     if a.cmd == "extract":
@@ -65,6 +97,8 @@ def main(argv=None) -> int:
         return 0
     if a.cmd == "worker":
         return worker(a.once, a.interval)
+    if a.cmd == "key":
+        return first_key(a.arg, a.label)
     q = run_queue()
     if a.cmd == "doc":
         show(q.items[a.arg])

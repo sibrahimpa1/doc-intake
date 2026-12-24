@@ -65,8 +65,8 @@ class Queue:
         self.items: dict = {}
 
     # ---------- intake ----------
-    def ingest(self, doc) -> Item:
-        item = Item(doc, self.extractor.extract(doc))
+    def ingest(self, doc, extraction=None) -> Item:
+        item = Item(doc, checks.normalise(extraction or self.extractor.extract(doc)))
         self.items[doc["id"]] = item
         item.record("system", "received", f"{doc['source']} from {doc['sender']}")
         item.record("model", "extracted", self.extractor.name)
@@ -74,17 +74,24 @@ class Queue:
         return item
 
     def _prior(self, item):
-        out = []
+        """What came in before this one. Later bills count too once approved, but only against PO receipts."""
+        out, later = [], False
         for other in self.items.values():
             if other is item:
-                break
-            out.append(other.summary(self.master))
+                later = True
+            elif not later:
+                out.append(other.summary(self.master))
+            elif other.status in ("approved", "posted"):
+                out.append({**other.summary(self.master), "later": True})
         return out
 
     def _evaluate(self, item):
         item.checks = checks.run(item.doc, item.ex, self.master, self._prior(item))
-        live = {c["id"] for c in item.checks}
-        item.overrides = {k: v for k, v in item.overrides.items() if k in live}
+        # an override covers the problem the person saw, not the next one of the same kind
+        live = {}
+        for c in item.checks:
+            live.setdefault(c["id"], []).append(c["detail"])
+        item.overrides = {k: v for k, v in item.overrides.items() if k in live and set(live[k]) <= set(v.get("covers", live[k]))}
         r = checks.route(item.ex, item.checks, self.master, tuple(item.overrides), bool(item.editors))
         item.status, item.approver = r["status"], r["approver"]
         if r["approver"] == "auto":
@@ -106,9 +113,12 @@ class Queue:
     def correct(self, doc_id, who, field, value) -> Item:
         self._user(who)
         item = self._get(doc_id, "exception", "needs_approval")
-        f = item.ex["fields"].get(field)
+        f = item.ex["fields"].get(field) if isinstance(field, str) else None
         if f is None:
-            raise Denied(f"No field called {field}.")
+            raise Denied(f"No field called {str(field)[:40]}.")
+        if isinstance(value, (bool, float, list, dict)) or len(str(value)) > 200:
+            raise Denied("Send the value as short text.")
+        value = value.strip() if isinstance(value, str) else value
         if field in checks.MONEY:
             parsed = money(value) if not isinstance(value, int) else value
             if parsed is None:
@@ -119,7 +129,8 @@ class Queue:
             if value is None:
                 raise Denied("That isn't a date.")
         old = f["value"]
-        f.update({"value": value or None, "edited": True, "confidence": 1.0, "evidence": str(value)})
+        value = None if value == "" else value
+        f.update({"value": value, "edited": True, "confidence": 1.0, "evidence": None if value is None else str(value)})
         item.editors.add(who)
         item.record(who, "corrected", f"{field}: {old} → {value}")
         self._evaluate(item)
@@ -131,16 +142,27 @@ class Queue:
         item = self._get(doc_id, "exception", "needs_approval")
         if not 0 <= index < len(item.ex["lines"]):
             raise Denied("No such line.")
-        line = item.ex["lines"][index]
-        for k, v in changes.items():
+        line, clean = item.ex["lines"][index], {}
+        for k, v in changes.items():  # check every value before changing any
             if k not in ("qty", "unit_price", "amount", "gl"):
                 raise Denied(f"Line field {k} can't be edited.")
             if k == "gl" and v not in self.master["gl"]:
                 raise Denied("That GL account doesn't exist.")
-            if k in ("unit_price", "amount") and not isinstance(v, int):
+            if k == "qty":
+                try:
+                    v = int(str(v))
+                except ValueError:
+                    raise Denied("That isn't a quantity.")
+                if abs(v) > 1_000_000:
+                    raise Denied("That isn't a quantity.")
+            if k in ("unit_price", "amount") and (not isinstance(v, int) or isinstance(v, bool)):
                 v = money(v)
                 if v is None:
                     raise Denied("That isn't an amount.")
+            clean[k] = v
+        if not clean:
+            raise Denied("Nothing to change.")
+        for k, v in clean.items():
             item.record(who, "corrected", f"line {index + 1} {k}: {line.get(k)} → {v}")
             line[k] = v
         item.editors.add(who)
@@ -160,7 +182,7 @@ class Queue:
             raise Denied("Say why you're overriding this.")
         if check_id == "bank_changed" and not (callback_ref or "").strip():
             raise Denied("Call the vendor on the number on file and enter the call reference first.")
-        item.overrides[check_id] = {"by": who, "reason": reason, "callback_ref": callback_ref}
+        item.overrides[check_id] = {"by": who, "reason": reason, "callback_ref": callback_ref, "covers": [c["detail"] for c in item.checks if c["id"] == check_id]}
         item.editors.add(who)
         item.record(who, "overrode", f"{check_id}: {reason}" + (f" (call ref {callback_ref})" if callback_ref else ""))
         self._evaluate(item)
@@ -174,6 +196,12 @@ class Queue:
         usd = abs(checks.amount_usd(item.ex, self.master))
         if usd > user["limit_cents"]:
             raise Denied(f"Above your approval limit of {checks.fmt(user['limit_cents'])}.")
+        # the world may have moved since this was checked: another bill took the receipts, the vendor was put on hold
+        now = [c for c in checks.run(item.doc, item.ex, self.master, self._prior(item)) if c["level"] != "info" and c["id"] not in item.overrides]
+        if now:
+            item.record(who, "approval stopped", ", ".join(c["title"] for c in now))
+            self._evaluate(item)
+            return item
         item.status, item.approved_by = "approved", who
         item.record(who, "approved", checks.fmt(usd))
         return item

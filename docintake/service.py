@@ -7,14 +7,18 @@ and purchase orders in doctypes.py. This module only wires them to storage, jobs
 """
 from __future__ import annotations
 
+import csv
+import hashlib
+import io
 import json
 import logging
 import os
-from datetime import date
-from pathlib import Path
+import re
+from contextlib import contextmanager
+from datetime import date, datetime, timezone
 
 from . import checks, doctypes, smart
-from .data import ROOT, ReplayExtractor, corpus, master
+from .data import ROOT, CannotExtract, ReplayExtractor, blank, corpus, master
 from .ledger import _parts, gl_for, qbo_bill, xero_invoice
 from .platform.access import ApiKeys, RateLimit, Webhooks
 from .platform.adapters import Mock
@@ -42,6 +46,15 @@ PERMISSIONS = {
 
 DEFAULT_SETTINGS = {"ledger": "quickbooks", "auto_post": True, "notify_channel": "#ap-approvals", "retention_days": 2555, "rate_limit_per_minute": 120,
                     "intake_sources": ["email:ap@alderfinch.example", "email:vendors@alderfinch.example", "drive:/Legal/Inbox", "drive:/Vendors/Onboarding"]}
+
+
+DEV_SECRET = "dev-webhook-secret"
+
+
+def cell(v):
+    """Spreadsheets run text that starts with = + - @ as a formula. A leading apostrophe keeps it text."""
+    s = "" if v is None else str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
 
 
 def other_docs():
@@ -72,13 +85,13 @@ class LedgerAdapter(Mock):
     def call(self, op, **kw):
         super().call(op, **kw)
         key = kw["key"]
-        if key not in self.posted:
-            self.posted[key] = f"{'QBO' if 'quick' in self.name.lower() else 'XERO'}-{7100 + len(self.posted)}"
+        if key not in self.posted:  # the reference follows from the key, so the API and the worker agree on it
+            self.posted[key] = f"{'QBO' if 'quick' in self.name.lower() else 'XERO'}-{10000 + int(hashlib.sha256(key.encode()).hexdigest(), 16) % 90000}"
         return {"ref": self.posted[key], "duplicate": len([c for c in self.calls if c.get("key") == key]) > 1}
 
 
 class Service:
-    def __init__(self, store=None, today=None, extractor=None):
+    def __init__(self, store=None, today=None, extractor=None, auth=None):
         self.m = master()
         self.today = today or date.fromisoformat(self.m["policy"]["today"])
         self.s = store or Store()
@@ -99,12 +112,15 @@ class Service:
             "claude": Mock("Claude extraction (replayed)"),
         }
         self.keys = ApiKeys(self.s, self.roles)
-        self.webhooks = Webhooks(self.s, os.environ.get("DOCINTAKE_WEBHOOK_SECRET", "dev-webhook-secret"))
-        self.allow_user_header = os.environ.get("DOCINTAKE_AUTH", "dev") != "keys"
+        self.allow_user_header = (auth or os.environ.get("DOCINTAKE_AUTH", "dev")) == "dev"
+        secret = os.environ.get("DOCINTAKE_WEBHOOK_SECRET", "")
+        if not self.allow_user_header and secret in (DEV_SECRET, "change-me"):
+            secret = ""  # a published secret is no secret
+        self.webhooks = Webhooks(self.s, secret or (DEV_SECRET if self.allow_user_header else ""))
         self.queue = Queue(self.m, extractor or ReplayExtractor(), None)
         self.other = {}
         self.signals = {}  # document id -> spend watch result
-        past = smart.history()
+        self.past = past = smart.history()
         self.spend = smart.SpendWatch(past)
         self.gl = smart.GlMemory(self.s)
         self.gl.seed(past)
@@ -112,8 +128,10 @@ class Service:
             if self.s.setting(k) is None:
                 self.s.set_setting(k, v)
         self.limits = RateLimit(self.s.clock, self.s.setting("rate_limit_per_minute"))
+        self._versions = {}  # document id -> the version this process has in memory
         self._handlers()
-        self.restore()
+        with self._work():
+            pass
 
     # ---------- state that survives a restart ----------
     @staticmethod
@@ -121,29 +139,50 @@ class Service:
         return {"doc": item.doc, "ex": item.ex, "raw": item.raw, "status": item.status, "approver": item.approver, "checks": item.checks,
                 "overrides": item.overrides, "editors": sorted(item.editors), "log": item.log, "posted_ref": item.posted_ref, "approved_by": item.approved_by}
 
-    def restore(self):
-        """Rebuild the review queue from the database, in arrival order, so a restart or a deploy loses nothing."""
-        n = 0
-        for row in self.s.list("documents", limit=100000):
-            st = row.get("state")
-            if not st:
-                continue
-            if row.get("signals"):
-                self.signals[row["id"]] = row["signals"]
-            if "ex" in st:
-                it = Item(st["doc"], st["ex"])
-                it.raw, it.status, it.approver, it.checks = st["raw"], st["status"], st["approver"], st["checks"]
-                it.overrides, it.editors, it.log = st["overrides"], set(st["editors"]), st["log"]
-                it.posted_ref, it.approved_by = st["posted_ref"], st["approved_by"]
-                self.queue.items[it.id] = it
-            else:
-                self.other[row["id"]] = st
-            n += 1
-        if n:
+    @contextmanager
+    def _work(self):
+        """One unit of work: see what the other process saved, change things, write them, the audit entry and the
+        follow-up job together. If anything fails nothing is written, and memory is read back from the database."""
+        with self.s.lock:
+            try:
+                with self.s.tx():
+                    self._sync()
+                    yield
+            except BaseException:
+                self._versions.clear()
+                raise
+
+    def _sync(self):
+        """The API and the worker share the database, not memory. Reload every document that moved on without us."""
+        rows = self.s.versions("documents")
+        stale = [k for k, v in rows.items() if self._versions.get(k) != v]
+        for k in [k for k in (*self.queue.items, *self.other) if k not in rows]:  # never committed
+            self.queue.items.pop(k, None)
+            self.other.pop(k, None)
+        for k in stale:
+            self._load(k, self.s.get("documents", k))
+        if stale:
+            self.spend = smart.SpendWatch(self.past)
+            for it in self.queue.items.values():
+                if it.status == "posted":
+                    self.spend.record(self._vendor(it), abs(checks.amount_usd(it.ex, self.m)))
             for a in ("gmail", "drive", "upload"):
-                self.adapters[a].seen |= set(self.queue.items) | set(self.other)
-            log.info("queue restored", extra={"ctx": {"documents": n}})
-        return n
+                self.adapters[a].seen |= set(rows)
+
+    def _load(self, doc_id, row):
+        st = row.get("state")
+        self._versions[doc_id] = row["_version"]
+        self.signals.pop(doc_id, None)
+        if row.get("signals"):
+            self.signals[doc_id] = row["signals"]
+        if st and "ex" in st:
+            it = Item(st["doc"], st["ex"])
+            it.raw, it.status, it.approver, it.checks = st["raw"], st["status"], st["approver"], st["checks"]
+            it.overrides, it.editors, it.log = st["overrides"], set(st["editors"]), st["log"]
+            it.posted_ref, it.approved_by = st["posted_ref"], st["approved_by"]
+            self.queue.items[it.id] = it
+        elif st:
+            self.other[doc_id] = st
 
     def version(self, doc_id):
         d = self.s.get("documents", doc_id)
@@ -167,43 +206,62 @@ class Service:
             d = self._doc(p["id"])
             if d is None:
                 raise Permanent(f"{p['id']} is not in the mailbox any more")
+            seen = self.s.get("documents", d["id"])
+            if seen:  # a second run of the same job must not undo what people did since
+                return {"type": seen.get("type"), "status": seen["_status"]}
             self.adapters["claude"].call("extract", doc=p["id"])
             if "text" in d:  # contracts, tax forms, purchase orders
                 r = doctypes.run(d, self.m, self.today)
-                self.other[d["id"]] = {"doc": d, **r, "log": []}
-                self._save_other(d["id"])
-                self.audit.record("system", "document.classified", d["id"], {"type": r["type"], "status": r["status"]})
-                if r["status"] in ("exception", "needs_review"):
-                    self.jobs.enqueue("notify", {"id": d["id"], "why": r["status"]}, key=f"notify:{d['id']}:{r['status']}")
+                with self._work():
+                    self.other[d["id"]] = {"doc": d, **r, "log": []}
+                    self._save_other(d["id"])
+                    self.audit.record("system", "document.classified", d["id"], {"type": r["type"], "status": r["status"]})
+                    if r["status"] in ("exception", "needs_review"):
+                        self.jobs.enqueue("notify", {"id": d["id"], "why": r["status"]}, key=f"notify:{d['id']}:{r['status']}")
                 return {"type": r["type"], "status": r["status"]}
-            item = self.queue.ingest(d)
-            self._watch(item)
-            self._save(item)
-            self.audit.record("system", "document.checked", item.id, {"type": item.ex.get("doc_type", "invoice"), "status": item.status})
-            if item.status == "approved" and self.s.setting("auto_post"):
-                self._enqueue_post(item.id)
-            elif item.status in ("exception", "needs_approval"):
-                self.jobs.enqueue("notify", {"id": item.id, "why": item.status}, key=f"notify:{item.id}:{item.status}")
+            try:
+                ex = self.queue.extractor.extract(d)
+            except CannotExtract as e:  # the document still reaches a person, who keys it in
+                log.warning("manual entry", extra={"ctx": {"doc": d["id"], "why": str(e)}})
+                ex = blank(d["id"])
+            with self._work():
+                item = self.queue.ingest({k: v for k, v in d.items() if k != "_bytes"}, ex)
+                self._watch(item)
+                self._save(item)
+                self.audit.record("system", "document.checked", item.id, {"type": item.ex.get("doc_type", "invoice"), "status": item.status})
+                if item.status == "approved" and self.s.setting("auto_post"):
+                    self._enqueue_post(item)
+                elif item.status in ("exception", "needs_approval"):
+                    self.jobs.enqueue("notify", {"id": item.id, "why": item.status}, key=f"notify:{item.id}:{item.status}")
             return {"type": item.ex.get("doc_type", "invoice"), "status": item.status}
 
         @j.handler("ledger.post")
         def post(p, job):
-            item = self.queue.items[p["id"]]
-            if item.status != "approved":
-                raise Permanent(f"{item.id} is {item.status}, not approved")
-            name = self.s.setting("ledger")
-            payload = qbo_bill(item, self.m) if name == "quickbooks" else xero_invoice(item, self.m)
+            with self._work():
+                item = self.queue.items.get(p["id"])
+                if item is None:
+                    raise Permanent(f"{p['id']} is not in the queue")
+                if item.status == "posted":  # the worker stopped after posting and before saying so
+                    return {"ref": item.posted_ref, "duplicate": True}
+                if item.status != "approved":
+                    raise Permanent(f"{item.id} is {item.status}, not approved")
+                name = self.s.setting("ledger")
+                payload = qbo_bill(item, self.m) if name == "quickbooks" else xero_invoice(item, self.m)
+            # outside the transaction: a slow ledger must not block the desk. The key makes a repeat harmless.
             res = self.adapters[name].call("create_bill", key=f"bill:{item.id}", payload=payload)
-            item.posted_ref, item.status = res["ref"], "posted"
-            self.spend.record(self._vendor(item), abs(checks.amount_usd(item.ex, self.m)))
-            item.record(p.get("by", "system"), "posted", f"{name} {res['ref']}")
-            self._save(item)
-            self.audit.record(p.get("by", "system"), "ledger.posted", item.id, {"ledger": name, "ref": res["ref"]})
+            with self._work():
+                item = self.queue.items[p["id"]]
+                item.posted_ref, item.status = res["ref"], "posted"
+                self.spend.record(self._vendor(item), abs(checks.amount_usd(item.ex, self.m)))
+                item.record(p.get("by", "system"), "posted", f"{name} {res['ref']}")
+                self._save(item)
+                self.audit.record(p.get("by", "system"), "ledger.posted", item.id, {"ledger": name, "ref": res["ref"]})
             return res
 
         @j.handler("digest.daily")
         def daily(p, job):
-            d = smart.digest(self, self.today)
+            with self._work():
+                d = smart.digest(self, date.fromisoformat(p["date"]))
             self.adapters["slack"].call("post_message", channel=self.s.setting("notify_channel"), text=d["text"])
             self.s.put("digests", d["date"], d, status="sent")
             return {"date": d["date"], "lines": d["text"].count("\n") + 1}
@@ -217,25 +275,43 @@ class Service:
         day = day or self.today.isoformat()
         return self.jobs.enqueue("digest.daily", {"date": day}, key=f"digest:{day}")
 
-    def _enqueue_post(self, doc_id, by="system"):
-        return self.jobs.enqueue("ledger.post", {"id": doc_id, "by": by}, key=f"post:{doc_id}")
+    def _enqueue_post(self, item, by="system"):
+        """One posting job per approval: asking twice adds nothing, approving again after a rework does."""
+        n = sum(e["action"] == "approved" for e in item.log)
+        return self.jobs.enqueue("ledger.post", {"id": item.id, "by": by}, key=f"post:{item.id}" + (f":{n}" if n > 1 else ""))
 
     def _doc(self, doc_id):
         for d in corpus() + other_docs():
             if d["id"] == doc_id:
                 return d
-        return None
+        up = self.s.get("uploads", doc_id)
+        return {k: v for k, v in up.items() if k not in ("_status", "_version")} if up else None
+
+    def upload(self, who, filename, blob):
+        """A PDF from the web or the API. The same file twice is one document."""
+        from .extract import pdf_document
+
+        u = self.roles.require(who, "intake.run")
+        d = pdf_document(blob, name=filename)
+        d.update(received_at=datetime.fromtimestamp(self.s.clock(), timezone.utc).isoformat(timespec="minutes")[:16], sender=u["name"], truth={})
+        with self._work():
+            if self.s.get("uploads", d["id"]):
+                return {"id": d["id"], "duplicate": True, "job": None}
+            self.s.put("uploads", d["id"], d, status="received")
+            job = self.jobs.enqueue("document.process", {"id": d["id"], "source": "upload"}, key=f"process:{d['id']}")
+            self.audit.record(who, "document.uploaded", d["id"], {"file": d["file"], "sha256": d["sha256"]}, role=u["role"])
+        return {"id": d["id"], "duplicate": False, "job": job["id"]}
 
     def _save(self, item, expect_version=None):
         f = item.ex["fields"]
-        self.s.put("documents", item.id, {"id": item.id, "type": item.ex.get("doc_type", "invoice"), "family": "Accounts payable", "vendor": f["vendor_name"]["value"],
+        self._versions[item.id] = self.s.put("documents", item.id, {"id": item.id, "type": item.ex.get("doc_type", "invoice"), "family": "Accounts payable", "vendor": f["vendor_name"]["value"],
                                          "total": f["total"]["value"], "currency": f["currency"]["value"], "checks": [c["id"] for c in item.checks],
                                          "approver": item.approver, "posted_ref": item.posted_ref, "due": f["due_date"]["value"], "number": f["invoice_number"]["value"],
                                          "received_at": item.doc.get("received_at"), "signals": self.signals.get(item.id), "log": item.log, "state": self._state(item)}, status=item.status, expect_version=expect_version)
 
     def _save_other(self, doc_id):
         o = self.other[doc_id]
-        self.s.put("documents", doc_id, {"id": doc_id, "type": o["type"], "family": doctypes.TYPES[o["type"]]["family"] if o["type"] else None,
+        self._versions[doc_id] = self.s.put("documents", doc_id, {"id": doc_id, "type": o["type"], "family": doctypes.TYPES[o["type"]]["family"] if o["type"] else None,
                                         "title": o["doc"]["title"], "checks": [c["id"] for c in o["checks"]], "route": o["route"],
                                         "received_at": o["doc"].get("received_at"), "state": o}, status=o["status"])
 
@@ -246,44 +322,51 @@ class Service:
         perm = {"correct": "document.correct", "correct_line": "document.correct", "override": "document.override", "approve": "document.approve",
                 "reject": "document.reject", "hold": "document.correct", "release": "document.correct"}[action]
         u = self.roles.require(who, perm)
-        if expect_version is not None and self.version(doc_id) != expect_version:
-            raise Conflict(f"{doc_id} changed since you opened it (now version {self.version(doc_id)}). Reload it.")
-        if action == "correct_line":
-            before = self._line_gl(doc_id, args[0])
-            item = self.queue.correct_line(doc_id, who, args[0], **args[1])
-            if learn and "gl" in args[1] and args[1]["gl"] != before:
-                self.gl.learn(self._vendor(item), item.ex["lines"][args[0]]["description"], args[1]["gl"])
-        else:
-            item = getattr(self.queue, action)(doc_id, who, *args)
-        if action != "approve":
-            self._watch(item)
-        self._save(item)
-        self.audit.record(who, f"document.{action}", doc_id, {"args": [str(a) for a in args], "status": item.status}, role=u["role"])
-        if item.status == "approved" and action == "approve":
-            self._enqueue_post(doc_id, who)
-        return item
+        with self._work():
+            if doc_id not in self.queue.items:
+                raise KeyError(doc_id)
+            if expect_version is not None and self.version(doc_id) != expect_version:
+                raise Conflict(f"{doc_id} changed since you opened it (now version {self.version(doc_id)}). Reload it.")
+            if action == "correct_line":
+                before = self._line_gl(doc_id, args[0])
+                item = self.queue.correct_line(doc_id, who, args[0], **args[1])
+                if learn and "gl" in args[1] and args[1]["gl"] != before:
+                    self.gl.learn(self._vendor(item), item.ex["lines"][args[0]]["description"], args[1]["gl"])
+            else:
+                item = getattr(self.queue, action)(doc_id, who, *args)
+            if action != "approve":
+                self._watch(item)
+            self._save(item)
+            self.audit.record(who, f"document.{action}", doc_id, {"args": [str(a) for a in args], "status": item.status}, role=u["role"])
+            if item.status == "approved" and action == "approve":
+                self._enqueue_post(item, who)
+            return item
 
     def post(self, who, doc_id):
         """Post an approved bill now (when auto-post is off, or after a fix). The job key makes it once only."""
         u = self.roles.require(who, "document.post")
-        item = self.queue.items[doc_id]
-        if item.status != "approved":
-            raise Denied(f"{doc_id} is {item.status.replace('_', ' ')}; only approved bills can be posted.")
-        job = self._enqueue_post(doc_id, who)
-        self.audit.record(who, "document.post_requested", doc_id, {"job": job["id"], "duplicate": job["duplicate"]}, role=u["role"])
+        with self._work():
+            item = self.queue.items[doc_id]
+            if item.status != "approved":
+                raise Denied(f"{doc_id} is {item.status.replace('_', ' ')}; only approved bills can be posted.")
+            job = self._enqueue_post(item, who)
+            self.audit.record(who, "document.post_requested", doc_id, {"job": job["id"], "duplicate": job["duplicate"]}, role=u["role"])
         return job
 
     def file_other(self, who, doc_id, decision, note=""):
         u = self.roles.require(who, "document.approve")
-        o = self.other[doc_id]
-        if decision not in ("filed", "rejected"):
-            raise Denied("Decide filed or rejected.")
-        if decision == "filed" and any(c["level"] == "error" for c in o["checks"]):
-            raise Denied("Fix or reject it: an error check is still open.")
-        o["status"] = decision
-        self._save_other(doc_id)
-        self.audit.record(who, f"document.{decision}", doc_id, {"note": note}, role=u["role"])
-        return o
+        with self._work():
+            o = self.other[doc_id]
+            if decision not in ("filed", "rejected"):
+                raise Denied("Decide filed or rejected.")
+            if o["status"] == "rejected":
+                raise Denied(f"{doc_id} was rejected.")
+            if decision == "filed" and any(c["level"] == "error" for c in o["checks"]):
+                raise Denied("Fix or reject it: an error check is still open.")
+            o["status"] = decision
+            self._save_other(doc_id)
+            self.audit.record(who, f"document.{decision}", doc_id, {"note": str(note)[:500]}, role=u["role"])
+            return o
 
     def run_intake(self, who="system"):
         if who != "system":
@@ -315,6 +398,8 @@ class Service:
 
     def _line_gl(self, doc_id, index):
         item = self.queue.items[doc_id]
+        if not isinstance(index, int) or not 0 <= index < len(item.ex["lines"]):
+            raise Denied("No such line.")
         _, _, vendor, po = _parts(item, self.m)
         return gl_for(item.ex["lines"][index], vendor, po)
 
@@ -335,35 +420,39 @@ class Service:
     def apply_gl(self, who, doc_ids=None, preview=True):
         """Bulk-apply GL suggestions. preview=True changes nothing; applying makes one batch that can be undone."""
         u = self.roles.require(who, "document.correct")
-        changes = self.gl_suggestions(doc_ids)
-        if preview or not changes:
-            return {"preview": True, "changes": changes}
-        done = []
-        for c in changes:
-            self.act(who, "correct_line", c["doc"], c["index"], {"gl": c["gl"]}, learn=False)
-            done.append({k: c[k] for k in ("doc", "index", "from", "gl", "description")})
-        batch = f"gl-{len(self.s.list('gl_batches')) + 1}"
-        self.s.put("gl_batches", batch, {"id": batch, "by": who, "changes": done}, status="applied")
-        self.audit.record(who, "gl.applied", batch, {"changes": len(done)}, role=u["role"])
-        return {"preview": False, "batch": batch, "changes": done}
+        with self._work():
+            changes = self.gl_suggestions(doc_ids)
+            if preview or not changes:
+                return {"preview": True, "changes": changes}
+            done = []
+            for c in changes:
+                self.act(who, "correct_line", c["doc"], c["index"], {"gl": c["gl"]}, learn=False)
+                done.append({k: c[k] for k in ("doc", "index", "from", "gl", "description")})
+            batch = f"gl-{len(self.s.list('gl_batches')) + 1}"
+            self.s.put("gl_batches", batch, {"id": batch, "by": who, "changes": done}, status="applied")
+            self.audit.record(who, "gl.applied", batch, {"changes": len(done)}, role=u["role"])
+            return {"preview": False, "batch": batch, "changes": done}
 
     def undo_gl(self, who, batch):
         """Put every line in a batch back. The undo counts as a reviewer's correction, so the memory learns from it."""
         u = self.roles.require(who, "document.correct")
-        b = self.s.get("gl_batches", batch)
-        if not b or b["_status"] != "applied":
-            raise Denied("Nothing to undo in that batch.")
-        for c in b["changes"]:
-            if self.queue.items[c["doc"]].status in ("exception", "needs_approval"):
+        with self._work():
+            b = self.s.get("gl_batches", batch)
+            if not b or b["_status"] != "applied":
+                raise Denied("Nothing to undo in that batch.")
+            back = [c for c in b["changes"] if self.queue.items[c["doc"]].status in ("exception", "needs_approval")
+                    and self.queue.items[c["doc"]].ex["lines"][c["index"]].get("gl") == c["gl"]]  # not over someone's later choice
+            for c in back:
                 self.act(who, "correct_line", c["doc"], c["index"], {"gl": c["from"]})
-        self.s.put("gl_batches", batch, {k: v for k, v in b.items() if not k.startswith("_")}, status="undone")
-        self.audit.record(who, "gl.undone", batch, role=u["role"])
-        return {"batch": batch, "undone": len(b["changes"])}
+            self.s.put("gl_batches", batch, {k: v for k, v in b.items() if not k.startswith("_")}, status="undone")
+            self.audit.record(who, "gl.undone", batch, {"lines": len(back)}, role=u["role"])
+            return {"batch": batch, "undone": len(back)}
 
     def digest(self, who="system"):
         if who != "system":
             self.roles.require(who, "digest.read")
-        return smart.digest(self, self.today)
+        with self._work():
+            return smart.digest(self, self.today)
 
     # ---------- finding and exporting ----------
     def _filter(self, status=None, type=None, vendor=None, q=None):
@@ -385,22 +474,19 @@ class Service:
         return {"total": len(rows), "offset": offset, "limit": limit, "next_offset": offset + limit if offset + limit < len(rows) else None, "items": page}
 
     def export_csv(self, what, **filters):
-        import csv
-        import io
-
         buf = io.StringIO()
         w = csv.writer(buf)
         if what == "documents":
             w.writerow(["id", "type", "status", "vendor", "number", "total", "currency", "due", "approver", "posted_ref", "open_checks"])
             for r in self._filter(**filters):
                 total = r.get("total")
-                w.writerow([r["id"], r.get("type"), r.get("_status"), r.get("vendor") or r.get("title"), r.get("number"),
-                            f"{total / 100:.2f}" if isinstance(total, int) else "", r.get("currency"), r.get("due"), r.get("approver"), r.get("posted_ref"), " ".join(r.get("checks") or [])])
+                w.writerow([r["id"], r.get("type"), r.get("_status"), cell(r.get("vendor") or r.get("title")), cell(r.get("number")),
+                            f"{total / 100:.2f}" if isinstance(total, int) else "", cell(r.get("currency")), r.get("due"), r.get("approver"), r.get("posted_ref"), " ".join(r.get("checks") or [])])
         elif what == "audit":
             w.writerow(["seq", "at_utc", "actor", "role", "action", "target", "detail", "hash"])
             for e in reversed(self.audit.entries(limit=100000)):
-                at = __import__("datetime").datetime.utcfromtimestamp(e["at"]).isoformat(timespec="seconds")
-                w.writerow([e["seq"], at, e["actor"], e["role"] or "", e["action"], e["target"] or "", json.dumps(e["detail"], sort_keys=True), e["hash"]])
+                at = datetime.fromtimestamp(e["at"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+                w.writerow([e["seq"], at, e["actor"], e["role"] or "", e["action"], cell(e["target"]), json.dumps(e["detail"], sort_keys=True), e["hash"]])
         else:
             raise KeyError(what)
         return buf.getvalue()
@@ -410,15 +496,17 @@ class Service:
         u = self.roles.require(who, "settings.edit")
         if not (label or "").strip():
             raise Denied("Name the key after what uses it, so it can be revoked later.")
-        k = self.keys.create(user_id, label.strip(), who)
-        self.audit.record(who, "apikey.created", f"key:{k['id']}", {"acts_as": user_id, "label": label}, role=u["role"])
+        with self.s.tx():
+            k = self.keys.create(user_id, label.strip()[:80], who)
+            self.audit.record(who, "apikey.created", f"key:{k['id']}", {"acts_as": user_id, "label": label.strip()[:80]}, role=u["role"])
         return k
 
     def revoke_key(self, who, key_id):
         u = self.roles.require(who, "settings.edit")
-        if not self.keys.revoke(key_id):
-            raise KeyError(key_id)
-        self.audit.record(who, "apikey.revoked", f"key:{key_id}", role=u["role"])
+        with self.s.tx():
+            if not self.keys.revoke(key_id):
+                raise KeyError(key_id)
+            self.audit.record(who, "apikey.revoked", f"key:{key_id}", role=u["role"])
 
     def push(self, source, timestamp, signature, body, event_id):
         """A push notification from Gmail or Drive: verified, once per event, then an intake poll for that source."""
@@ -429,22 +517,28 @@ class Service:
             job = self.jobs.enqueue("intake.poll", {"source": source}, key=f"push:{source}:{event_id}")
             return {"outcome": outcome, "job": job["id"]}
         if outcome == "rejected":
-            self.audit.record("system", "webhook.rejected", source, {"event": event_id, "why": reason})
+            log.warning("webhook rejected", extra={"ctx": {"source": source, "why": reason}})
         return {"outcome": outcome, "reason": reason}
 
     def update_setting(self, who, key, value):
         u = self.roles.require(who, "settings.edit")
         if key not in DEFAULT_SETTINGS:
             raise Denied(f"No setting called {key}.")
-        if key == "ledger" and value not in ("quickbooks", "xero"):
-            raise Denied("Pick quickbooks or xero.")
+        ok = {"ledger": lambda v: v in ("quickbooks", "xero"), "auto_post": lambda v: isinstance(v, bool),
+              "notify_channel": lambda v: isinstance(v, str) and re.fullmatch(r"#[a-z0-9_-]{1,79}", v) is not None,
+              "retention_days": lambda v: type(v) is int and 365 <= v <= 36500, "rate_limit_per_minute": lambda v: type(v) is int and 10 <= v <= 10000,
+              "intake_sources": lambda v: isinstance(v, list) and len(v) <= 20 and all(isinstance(x, str) and re.match(r"(email|drive):.{1,200}$", x) for x in v)}
+        want = {"ledger": "Pick quickbooks or xero.", "auto_post": "Send true or false.", "notify_channel": "Send a channel name such as #ap-approvals.",
+                "retention_days": "Pick between 365 and 36,500 days.", "rate_limit_per_minute": "Pick a whole number between 10 and 10,000.",
+                "intake_sources": "Send a list of email: and drive: sources."}
+        if not ok[key](value):
+            raise Denied(want[key])
+        with self.s.tx():
+            old = self.s.setting(key)
+            self.s.set_setting(key, value)
+            self.audit.record(who, "settings.changed", key, {"from": old, "to": value}, role=u["role"])
         if key == "rate_limit_per_minute":
-            if not isinstance(value, int) or not 10 <= value <= 10000:
-                raise Denied("Pick a whole number between 10 and 10,000.")
             self.limits.per_minute = value
-        old = self.s.setting(key)
-        self.s.set_setting(key, value)
-        self.audit.record(who, "settings.changed", key, {"from": old, "to": value}, role=u["role"])
 
     def integrations(self):
         out = []
@@ -454,18 +548,24 @@ class Service:
             out.append(dict(a.status(), key=k, needs=env[k]))
         return out
 
+    def types(self):
+        return {t: {**spec, "fields": doctypes.fields_of(t)} for t, spec in doctypes.TYPES.items()}
+
+    def settings(self):
+        return {k: self.s.setting(k) for k in DEFAULT_SETTINGS}
+
     def snapshot(self):
         """Everything the admin view shows."""
         return {"jobs": self.jobs.list(limit=400), "job_counts": self.jobs.counts(), "audit": self.audit.entries(limit=400), "audit_ok": self.audit.verify(),
                 "integrations": self.integrations(), "roles": self.roles.matrix(), "users": self.roles.users,
-                "settings": {k: self.s.setting(k) for k in DEFAULT_SETTINGS}, "documents": self.s.counts("documents"),
+                "settings": self.settings(), "documents": self.s.counts("documents"),
                 "keys": self.keys.list(), "webhooks": self.webhooks.recent(), "auth_mode": "dev" if self.allow_user_header else "keys",
                 "schema_version": self.s.schema_version(), "signals": self.signals, "gl_suggestions": self.gl_suggestions(),
                 "gl_batches": self.s.list("gl_batches"), "gl_rules": self.gl.rules(limit=400),
                 "spend": {v: {"usual": int(__import__("statistics").median(a[-12:])), "low": min(a[-12:]), "high": max(a[-12:]), "bills": len(a[-12:])}
                           for v, a in self.spend.amounts.items() if len(a) >= 4},
                 "digest": self.s.get("digests", self.today.isoformat()),
-                "types": {t: {k: v for k, v in spec.items()} | {"fields": doctypes.fields_of(t)} for t, spec in doctypes.TYPES.items()},
+                "types": self.types(),
                 "other": [{"id": k, "title": o["doc"]["title"], "source": o["doc"]["source"], "sender": o["doc"]["sender"], "received_at": o["doc"]["received_at"],
                            "text": o["doc"]["text"], "fields": o["doc"]["fields"], "type": o["type"], "scores": o["classified"]["scores"],
                            "checks": o["checks"], "status": o["status"], "route": o["route"], "want": o["doc"]["want"]} for k, o in self.other.items()]}

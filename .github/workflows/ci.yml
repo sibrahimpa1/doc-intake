@@ -3,8 +3,11 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
 jobs:
   test:
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -16,12 +19,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: pip install pytest "fastapi<0.130" "starlette<0.50" "httpx<0.29" python-multipart pypdf
+      - run: pip install -e ".[dev]"
       - run: python -m pytest -q
       - run: python -m docintake demo --site out/site/index.html

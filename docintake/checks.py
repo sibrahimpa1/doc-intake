@@ -16,6 +16,25 @@ INJECTION = re.compile(r"ignore (all |any )?(previous|prior|above) instructions|
 NO_OVERRIDE = ("dup_exact", "dup_number", "vendor_unknown", "vendor_blocked", "po_unknown", "po_wrong_vendor", "po_closed", "po_line", "missing_field")
 
 
+COMMITTED = ("needs_approval", "approved", "posted")
+
+
+def normalise(ex) -> dict:
+    """What a model returns has the right shape but not always the right types. Anything that can't be read as
+    an amount or a date becomes a missing value, which a check then stops."""
+    for k, f in ex["fields"].items():
+        v = f.get("value")
+        if v is None:
+            continue
+        if k in MONEY:
+            f["value"] = v if isinstance(v, int) and not isinstance(v, bool) else money(v)
+        elif k in DATES:
+            f["value"] = day(v)
+        else:
+            f["value"] = str(v)[:200]
+    return ex
+
+
 def _c(cid, level, field, title, detail):
     return {"id": cid, "level": level, "field": field, "title": title, "detail": detail}
 
@@ -128,7 +147,7 @@ def _po(ex, vendor, vid, master, prior, cur, out):
         if l["unit_price"] * 10000 > pl["price"] * (10000 + tol):
             pct = (l["unit_price"] - pl["price"]) * 1000 // pl["price"]
             out.append(_c("po_price", "block", f"line:{i}", "Price above the PO", f"{pl['sku']}: billed {fmt(l['unit_price'], cur)}, PO price {fmt(pl['price'], cur)} (+{pct / 10:.1f}%, tolerance {tol / 100:.0f}%)."))
-        already = pl["billed"] + sum(x["qty"] for p in prior if p["po"] == po_id and p["status"] in ("needs_approval", "approved", "posted") for x in p["lines"] if x["sku"] == pl["sku"])
+        already = pl["billed"] + sum(x["qty"] for p in prior if p["po"] == po_id and p["status"] in COMMITTED for x in p["lines"] if x["sku"] == pl["sku"])
         if l["qty"] > pl["received"] - already:
             out.append(_c("po_qty", "block", f"line:{i}", "Billed for more than received", f"{pl['sku']}: billed {l['qty']}, received {pl['received']}, already billed {already}."))
 
@@ -162,9 +181,8 @@ def run(doc, ex, master, prior) -> list:
         if cur != vendor["currency"]:
             out.append(_c("currency", "block", "currency", "Wrong currency", f"Billed in {cur}; {vendor['name']} bills in {vendor['currency']}."))
     dup = False
-    for p in prior:
-        if p["status"] == "rejected":
-            continue
+    earlier = [p for p in prior if p["status"] != "rejected" and not p.get("later")]
+    for p in earlier:
         if p["sha256"] == doc["sha256"]:
             out.append(_c("dup_exact", "block", "invoice_number", "Exact duplicate", f"The same file was received as {p['id']}."))
             dup = True
@@ -174,8 +192,8 @@ def run(doc, ex, master, prior) -> list:
             dup = True
             break
     if not dup and vid:
-        for p in prior:
-            if p["status"] != "rejected" and p["vendor"] == vid and p["total"] == f["total"]["value"] and p["date"] and f["invoice_date"]["value"] and abs(days_between(p["date"], f["invoice_date"]["value"])) <= 7:
+        for p in earlier:
+            if p["vendor"] == vid and p["total"] == f["total"]["value"] and p["date"] and f["invoice_date"]["value"] and abs(days_between(p["date"], f["invoice_date"]["value"])) <= 7:
                 out.append(_c("dup_soft", "warn", "total", "Possible duplicate", f"{p['id']} from this vendor has the same amount within a week."))
                 break
     _math(ex, cur, policy, out)

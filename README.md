@@ -44,9 +44,10 @@ Gmail · Google Drive · upload ──▶ intake.poll ──▶ document.process
 - **Storage.** SQLite with a schema that runs on Postgres; documents keep a version, so two people saving at once get a conflict instead of a silent overwrite.
 - **Audit log.** Append-only and hash-chained: editing any past entry breaks the chain from that point, and the admin view shows the check.
 - **Roles.** AP clerk, AP manager, Controller and Auditor, enforced on every API call.
-- **Integrations.** Gmail, Google Drive, QuickBooks Online, Xero, Slack and Claude each sit behind an adapter. The demo uses mocks that record calls and can be told to fail; with the client's credentials and `PRODUCT_LIVE=1` the live client is used.
+- **Integrations.** Gmail, Google Drive, QuickBooks Online, Xero, Slack and Claude each sit behind an adapter. The mocks record calls and can be told to fail. With `PRODUCT_LIVE=1` and an API key, Claude reads the documents.
+- **Two processes, one truth.** The API and the worker share the database. Every action re-reads what the other one saved, then writes the document, the audit entry and the follow-up job in one transaction. A job whose worker died is picked up again when its lease ends.
 - **Restarts lose nothing.** The whole review state (corrections, overrides, who changed what) is saved with each document and the queue is rebuilt on start. Actions take an `If-Match` version, so two reviewers can't overwrite each other.
-- **Access.** People come in through SSO (the `X-User` header stands in for it in development); scripts and integrations use API keys that act as one user, are stored only as a hash and can be revoked. `DOCINTAKE_AUTH=keys` turns the header off. Each caller has a rate limit (429 with `Retry-After`).
+- **Access.** People come in through SSO (the `X-User` header stands in for it, and only works with `DOCINTAKE_AUTH=dev`); scripts and integrations use API keys that act as one user, are stored only as a hash and can be revoked. Each caller has a rate limit (429 with `Retry-After`).
 - **Push intake.** Gmail and Drive push notifications arrive at `/api/webhooks/{gmail,drive}`, signed with HMAC-SHA256, accepted within five minutes and once per event id.
 - **Lists and exports.** Paging, search and filters by status, type and vendor; CSV exports of documents and of the audit log, each export audited.
 - **Migrations.** Ordered and versioned, each in one transaction; an older database upgrades on start.
@@ -114,10 +115,11 @@ On real PDFs (needs an Anthropic API key):
 pip install -e ".[live]"
 export ANTHROPIC_API_KEY=...
 python -m docintake extract invoice.pdf
-DOCINTAKE_LIVE=1 uvicorn docintake.api:app --port 8000   # upload, queue, review and post over HTTP
+python -m docintake key dana                             # the first API key, printed once
+PRODUCT_LIVE=1 DOCINTAKE_SERVICE=1 uvicorn docintake.api:service --port 8000   # upload with POST /api/documents
 ```
 
-To post for real, set `QBO_ACCESS_TOKEN` and `QBO_REALM_ID` and use `LiveLedger`, which targets the QuickBooks sandbox by default. `.env.example` lists every variable. Before going live, put a real identity provider in front and set `DOCINTAKE_AUTH=keys`.
+`.env.example` lists every variable. Gmail, Drive, QuickBooks, Xero and Slack run on mocks that record their calls; `LiveLedger` in `ledger.py` sends a bill to the QuickBooks sandbox but isn't wired into the service.
 
 | Path | Role |
 |---|---|

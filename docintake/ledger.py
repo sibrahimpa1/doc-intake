@@ -1,6 +1,6 @@
 """Posting approved bills to the accounting system. Payloads have the shape of the real APIs:
 QuickBooks Online `Bill`, Xero `Invoices` (ACCPAY). The sandbox ledger behaves like one: idempotent,
-and it can fail transiently so the retry path is real. With credentials, LiveLedger sends them."""
+and it can fail transiently so the retry path is real. LiveLedger sends the same payload to QuickBooks."""
 from __future__ import annotations
 
 import hashlib
@@ -9,6 +9,9 @@ import os
 import urllib.request
 
 from . import checks
+
+
+EXTRAS = (("tax", "Sales tax", "6900"), ("shipping", "Freight", "6100"))
 
 
 def gl_for(line, vendor, po) -> str:
@@ -31,7 +34,7 @@ def qbo_bill(item, master) -> dict:
     f, vid, vendor, po = _parts(item, master)
     lines = [{"DetailType": "AccountBasedExpenseLineDetail", "Amount": l["amount"] / 100, "Description": l["description"],
               "AccountBasedExpenseLineDetail": {"AccountRef": {"value": gl_for(l, vendor, po), "name": master["gl"].get(gl_for(l, vendor, po))}}} for l in item.ex["lines"]]
-    for key, label, gl in (("tax", "Sales tax", "6900"), ("shipping", "Freight", "6100")):
+    for key, label, gl in EXTRAS:
         if f[key]["value"]:
             lines.append({"DetailType": "AccountBasedExpenseLineDetail", "Amount": f[key]["value"] / 100, "Description": label,
                           "AccountBasedExpenseLineDetail": {"AccountRef": {"value": gl, "name": master["gl"][gl]}}})
@@ -45,7 +48,8 @@ def xero_invoice(item, master) -> dict:
     return {"Invoices": [{"Type": "ACCPAYCREDIT" if item.ex["doc_type"] == "credit_note" else "ACCPAY", "Contact": {"Name": vendor["name"] if vendor else f["vendor_name"]["value"]},
                           "InvoiceNumber": f["invoice_number"]["value"], "Date": f["invoice_date"]["value"], "DueDate": f["due_date"]["value"], "CurrencyCode": f["currency"]["value"],
                           "Status": "AUTHORISED", "LineAmountTypes": "Exclusive",
-                          "LineItems": [{"Description": l["description"], "Quantity": l["qty"], "UnitAmount": l["unit_price"] / 100, "AccountCode": gl_for(l, vendor, po)} for l in item.ex["lines"]]}]}
+                          "LineItems": [{"Description": l["description"], "Quantity": l["qty"], "UnitAmount": l["unit_price"] / 100, "AccountCode": gl_for(l, vendor, po)} for l in item.ex["lines"]]
+                          + [{"Description": label, "Quantity": 1, "UnitAmount": f[key]["value"] / 100, "AccountCode": gl} for key, label, gl in EXTRAS if f[key]["value"]]}]}
 
 
 def idempotency_key(item) -> str:
@@ -92,6 +96,8 @@ class LiveLedger:
         self.base, self.token, self.realm = base, os.environ["QBO_ACCESS_TOKEN"], os.environ["QBO_REALM_ID"]
 
     def post(self, item, master) -> str:
+        if not self.base.startswith("https://"):
+            raise ValueError("The ledger address must be https.")
         url = f"{self.base}/v3/company/{self.realm}/bill?requestid={idempotency_key(item)}"
         req = urllib.request.Request(url, data=json.dumps(qbo_bill(item, master)).encode(), method="POST",
                                      headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json", "Accept": "application/json"})
