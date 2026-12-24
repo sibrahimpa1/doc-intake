@@ -31,18 +31,26 @@ def test_approval_limits():
     q.approve(rent.id, "dana")
 
 
-def test_bank_change_needs_controller_and_a_call():
+def test_a_changed_account_cant_be_overridden_and_needs_a_call_and_a_second_person():
     q = run_queue()
     i = find(q, "Bank details changed")
-    with pytest.raises(Denied, match="Controller"):
-        q.override(i.id, "tom", "bank_changed", "looks fine")
+    with pytest.raises(Denied, match="Verify the new account"):
+        q.override(i.id, "dana", "bank_changed", "looks fine", "CALL-1")
+    case = q.verify(i.id, "maya")
+    with pytest.raises(Denied, match="Call the vendor"):
+        q.decide(case["id"], "tom", True)
     with pytest.raises(Denied, match="call reference"):
-        q.override(i.id, "dana", "bank_changed", "verified")
-    q.override(i.id, "dana", "bank_changed", "verified with owner", "CALL-2291")
-    assert i.status == "needs_approval"
-    with pytest.raises(Denied):
-        q.approve(i.id, "dana")
-    q.approve(i.id, "tom")
+        q.call(case["id"], "tom", "confirmed", "Marcus Bell")
+    q.call(case["id"], "tom", "confirmed", "Marcus Bell", "CALL-2291")
+    with pytest.raises(Denied, match="someone else"):
+        q.decide(case["id"], "tom", True)
+    with pytest.raises(Denied, match="Controller"):
+        q.decide(case["id"], "maya", True)
+    q.decide(case["id"], "dana", True)
+    assert i.status == "needs_approval" and q.master["vendors"]["V-09"]["bank"] == "026009593-7719004412"
+    with pytest.raises(Denied):  # whoever made the call doesn't approve the bill either
+        q.approve(i.id, "tom")
+    q.approve(i.id, "dana")
 
 
 @pytest.mark.parametrize("title,check", [("Same file sent twice", "dup_exact"), ("Unknown vendor", "vendor_unknown"), ("Vendor on hold", "vendor_blocked"), ("PO already closed", "po_closed")])

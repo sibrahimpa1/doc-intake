@@ -103,14 +103,14 @@ def test_paging_search_filters_and_exports():
     for _ in range(3):
         s.jobs.run_due()
     page = s.find(limit=10)
-    assert page["total"] == 45 and len(page["items"]) == 10 and page["next_offset"] == 10
+    assert page["total"] == 46 and len(page["items"]) == 10 and page["next_offset"] == 10
     assert "state" not in page["items"][0]
     assert s.find(offset=40, limit=10)["next_offset"] is None
     assert {r["vendor"] for r in s.find(vendor="cascade")["items"]} == {"Cascade Packaging Supply"}
     assert [r["id"] for r in s.find(q="D-1035")["items"]] == ["D-1035"]
     assert all(r["type"] == "contract" for r in s.find(type="contract")["items"]) and s.find(type="contract")["total"]
     rows = s.export_csv("documents").splitlines()
-    assert rows[0].startswith("id,type,status") and len(rows) == 46
+    assert rows[0].startswith("id,type,status") and len(rows) == 47
     exc = s.export_csv("documents", status="exception").splitlines()
     assert len(exc) - 1 == s.find(status="exception")["total"]
     audit = s.export_csv("audit").splitlines()

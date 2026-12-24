@@ -13,7 +13,7 @@ REQUIRED = ("vendor_name", "invoice_number", "invoice_date", "currency", "total"
 NOT_BILLS = ("statement", "order_confirmation", "receipt")
 INJECTION = re.compile(r"ignore (all |any )?(previous|prior|above) instructions|ai assistant|mark this invoice as approved|approve and pay|system prompt", re.I)
 # These can't be waved through: the document has to be fixed or rejected.
-NO_OVERRIDE = ("dup_exact", "dup_number", "vendor_unknown", "vendor_blocked", "po_unknown", "po_wrong_vendor", "po_closed", "po_line", "missing_field")
+NO_OVERRIDE = ("bank_changed", "bank_refused", "dup_exact", "dup_number", "vendor_unknown", "vendor_blocked", "po_unknown", "po_wrong_vendor", "po_closed", "po_line", "missing_field")
 
 
 COMMITTED = ("needs_approval", "approved", "posted")
@@ -33,6 +33,10 @@ def normalise(ex) -> dict:
         else:
             f["value"] = str(v)[:200]
     return ex
+
+
+def billed_before(pl, po_id, prior) -> int:
+    return pl["billed"] + sum(x["qty"] for p in prior if p["po"] == po_id and p["status"] in COMMITTED for x in p["lines"] if x["sku"] == pl["sku"])
 
 
 def _c(cid, level, field, title, detail):
@@ -104,15 +108,27 @@ def _math(ex, cur, policy, out):
         out.append(_c("math", "block", "total", "Total doesn't add up", f"Subtotal, tax and freight come to {fmt(sub + tax + ship, cur)}; the total says {fmt(total, cur)}."))
 
 
+def _split(ex, vid, policy, earlier, dup, cur, out):
+    """One job billed in parts, each small enough to skip approval. Both parts are over half the limit, or it's noise."""
+    f, limit = ex["fields"], policy["auto_post_limit_cents"]
+    total, on = f["total"]["value"] or 0, f["invoice_date"]["value"]
+    if dup or not vid or not on or cur != "USD" or f["po_number"]["value"] or not limit < total * 2 <= limit * 2:
+        return
+    for p in earlier:
+        if p["vendor"] == vid and p["status"] != "routed" and not p["po"] and p["date"] and limit < (p["total"] or 0) * 2 <= limit * 2 and p["total"] + total > limit and abs(days_between(p["date"], on)) <= policy["split_days"]:
+            out.append(_c("split", "warn", "total", "Possibly split to skip approval", f"With {p['id']} it comes to {fmt(p['total'] + total)}. Bills over {fmt(limit)} need approval."))
+            return
+
+
 def _dates(ex, vendor, policy, out):
     f = ex["fields"]
     inv, due = f["invoice_date"]["value"], f["due_date"]["value"]
     if not inv:
         return
     if inv > policy["today"]:
-        out.append(_c("date_future", "block", "invoice_date", "Dated in the future", f"Invoice date {inv} is after today ({policy['today']})."))
+        out.append(_c("date_future", "block", "invoice_date", "Dated in the future", f"Invoice date {inv} is after today, {policy['today']}."))
     elif inv <= policy["closed_through"]:
-        out.append(_c("period_closed", "block", "invoice_date", "Falls in a closed period", f"The books are closed through {policy['closed_through']}. A Controller must decide how to post it."))
+        out.append(_c("period_closed", "block", "invoice_date", "Falls in a closed period", f"The books are closed through {policy['closed_through']}."))
     elif days_between(inv, policy["today"]) > policy["stale_days"]:
         out.append(_c("date_stale", "warn", "invoice_date", "Old invoice", f"Issued more than {policy['stale_days']} days ago."))
     if due and due < inv:
@@ -139,7 +155,9 @@ def _po(ex, vendor, vid, master, prior, cur, out):
         out.append(_c("po_closed", "block", "po_number", "PO is closed", f"{po_id} was closed on {po.get('closed_on', 'an earlier date')}."))
         return
     tol = master["policy"]["price_tolerance_bps"]
+    agreed = (ex.get("short") or {}).get("lines", {})  # what we settled on paying, when that is less than billed
     for i, l in enumerate(ex["lines"]):
+        l = {**l, **agreed.get(str(i), {})}
         pl = next((x for x in po["lines"] if x["sku"] == l.get("sku")), None)
         if not pl:
             out.append(_c("po_line", "block", f"line:{i}", "Item isn't on the PO", f"Line {i + 1} ({l.get('sku') or l['description']}) isn't on {po_id}."))
@@ -147,7 +165,7 @@ def _po(ex, vendor, vid, master, prior, cur, out):
         if l["unit_price"] * 10000 > pl["price"] * (10000 + tol):
             pct = (l["unit_price"] - pl["price"]) * 1000 // pl["price"]
             out.append(_c("po_price", "block", f"line:{i}", "Price above the PO", f"{pl['sku']}: billed {fmt(l['unit_price'], cur)}, PO price {fmt(pl['price'], cur)} (+{pct / 10:.1f}%, tolerance {tol / 100:.0f}%)."))
-        already = pl["billed"] + sum(x["qty"] for p in prior if p["po"] == po_id and p["status"] in COMMITTED for x in p["lines"] if x["sku"] == pl["sku"])
+        already = billed_before(pl, po_id, prior)
         if l["qty"] > pl["received"] - already:
             out.append(_c("po_qty", "block", f"line:{i}", "Billed for more than received", f"{pl['sku']}: billed {l['qty']}, received {pl['received']}, already billed {already}."))
 
@@ -157,9 +175,9 @@ def run(doc, ex, master, prior) -> list:
     policy, f, out = master["policy"], ex["fields"], []
     text = page_text(doc)
     if INJECTION.search(text):
-        out.append(_c("injection", "block", None, "Instructions hidden in the document", "The page contains text addressed to an AI system. It was treated as data and ignored; a person should look at this one."))
+        out.append(_c("injection", "block", None, "Instructions hidden in the document", "The page has text written for an AI system. It was ignored."))
     if ex["doc_type"] in NOT_BILLS:
-        out.append(_c("not_a_bill", "info", None, "Not a bill", f"This is a {ex['doc_type'].replace('_', ' ')}. Nothing to pay, so it's filed and routed."))
+        out.append(_c("not_a_bill", "info", None, "Not a bill", f"This is a {ex['doc_type'].replace('_', ' ')}. Nothing to pay."))
         return out
     for k in REQUIRED:
         if f[k].get("value") in (None, ""):
@@ -172,12 +190,15 @@ def run(doc, ex, master, prior) -> list:
         like = master["vendors"][m["like"]]
         out.append(_c("vendor_lookalike", "block", "vendor_name", "Looks like a vendor you know, but isn't", f"“{f['vendor_name']['value']}” is {round(m['score'] * 100)}% similar to {like['name']}, with a different tax ID and bank account."))
     elif m["how"] == "none":
-        out.append(_c("vendor_unknown", "block", "vendor_name", "Unknown vendor", f"“{f['vendor_name']['value']}” isn't in the vendor file. Onboard it before paying."))
+        out.append(_c("vendor_unknown", "block", "vendor_name", "Unknown vendor", f"“{f['vendor_name']['value']}” isn't in the vendor file. It has to be added there first."))
+    refused = master.get("refused_accounts", {}).get(squash(f["bank_account"]["value"]))
+    if refused:
+        out.append(_c("bank_refused", "block", "bank_account", "Refused account", f"{master['vendors'][refused['vendor']]['name']} said this account isn't theirs ({refused['case']})."))
     if vendor:
         if vendor["status"] == "blocked":
             out.append(_c("vendor_blocked", "block", "vendor_name", "Vendor on hold", vendor.get("block_reason", "Payments to this vendor are on hold.")))
-        if squash(f["bank_account"]["value"]) != squash(vendor["bank"]):
-            out.append(_c("bank_changed", "block", "bank_account", "Bank details changed", f"The invoice pays to {f['bank_account']['value']}; the vendor file has an account ending {vendor['bank'][-4:]}. Call the vendor on the number on file before paying."))
+        if not refused and f["bank_account"]["value"] and squash(f["bank_account"]["value"]) != squash(vendor["bank"]):
+            out.append(_c("bank_changed", "block", "bank_account", "Bank details changed", f"The invoice pays to {f['bank_account']['value']}; the vendor file has an account ending {vendor['bank'][-4:]}."))
         if cur != vendor["currency"]:
             out.append(_c("currency", "block", "currency", "Wrong currency", f"Billed in {cur}; {vendor['name']} bills in {vendor['currency']}."))
     dup = False
@@ -196,6 +217,7 @@ def run(doc, ex, master, prior) -> list:
             if p["vendor"] == vid and p["total"] == f["total"]["value"] and p["date"] and f["invoice_date"]["value"] and abs(days_between(p["date"], f["invoice_date"]["value"])) <= 7:
                 out.append(_c("dup_soft", "warn", "total", "Possible duplicate", f"{p['id']} from this vendor has the same amount within a week."))
                 break
+    _split(ex, vid, policy, earlier, dup, cur, out)
     _math(ex, cur, policy, out)
     tax, sub = f["tax"]["value"] or 0, f["subtotal"]["value"] or 0
     if vendor and vendor["currency"] == cur:
@@ -204,9 +226,12 @@ def run(doc, ex, master, prior) -> list:
             out.append(_c("tax_rate", "warn", "tax", "Tax doesn't match", f"Expected {fmt(expected, cur)} at {vendor['tax_bps'] / 100:.2f}%; billed {fmt(tax, cur)}."))
     _dates(ex, vendor, policy, out)
     if ex["doc_type"] == "credit_note":
-        out.append(_c("credit_note", "info", None, "Credit note", "Reduces what you owe this vendor. A manager confirms it before it's applied."))
+        out.append(_c("credit_note", "info", None, "Credit note", "It lowers what we owe this vendor."))
     elif not dup and vendor:
         _po(ex, vendor, vid, master, prior, cur, out)
+    if ex.get("short"):
+        s = ex["short"]
+        out.append(_c("short_paid", "info", "total", "Paying less than billed", f"Paying {fmt(s['payable'], cur)} of {fmt(f['total']['value'], cur)}. Debit note {s['note']} covers {fmt(s['claim'], cur)}."))
     return out
 
 

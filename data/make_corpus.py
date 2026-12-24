@@ -31,8 +31,15 @@ V = {
     "V-12": dict(name="Old Mill Flour", aliases=[], tax_id="93-1120988", bank="123000220-7004412", terms=30, currency="USD", gl="5000", requires_po=False, tax_bps=0, status="blocked", block_reason="Failed food-safety audit, purchasing hold since September", addr=["9 Grist Road", "Salem, OR 97301"], layout="compact", accent="#333333"),
     "V-13": dict(name="Willamette Kitchen Repair", aliases=["Willamette Kitchen"], tax_id="93-5581204", bank="123000220-3318760", terms=15, currency="USD", gl="6800", requires_po=False, tax_bps=850, addr=["640 NW Everett St", "Portland, OR 97209"], layout="classic", accent="#5d4037"),
 }
+# the number to call and the domain they write from, plus what they give for paying early: (basis points, days)
+CONTACT = {"V-01": ("Ana Duarte", "973-555-0142"), "V-02": ("Neil Porter", "360-555-0118"), "V-03": ("Rosa Klein", "707-555-0163"), "V-04": ("Dispatch billing", "303-555-0127"),
+           "V-05": ("Lena Voss", "503-555-0109"), "V-06": ("Business accounts", "503-555-0171"), "V-07": ("Sam Whitlock", "503-555-0134"), "V-08": ("Petr Hanak", "+420 555 010 188"),
+           "V-09": ("Marcus Bell", "503-555-0186"), "V-10": ("Iris Tan", "206-555-0155"), "V-11": ("Claims desk", "312-555-0120"), "V-12": ("Office", "503-555-0193"), "V-13": ("Joel Marsh", "503-555-0147")}
+DISCOUNT = {"V-01": (200, 10), "V-02": (100, 10), "V-04": (150, 15), "V-07": (100, 10), "V-10": (200, 15)}
 for k, v in V.items():
     v.setdefault("status", "active")
+    v.update(contact=CONTACT[k][0], phone=CONTACT[k][1], domain=f"{v['name'].split()[0].lower()}.example",
+             discount=dict(bps=DISCOUNT[k][0], days=DISCOUNT[k][1]) if k in DISCOUNT else None)
 
 GL = {"1500": "Equipment", "5000": "Cost of goods: ingredients", "5100": "Cost of goods: packaging", "6100": "Freight in",
       "6200": "Rent", "6300": "Utilities", "6400": "IT services", "6500": "Cleaning", "6600": "Marketing", "6700": "Insurance",
@@ -56,12 +63,17 @@ PO = {
 
 USERS = {
     "maya": dict(name="Maya Lindgren", role="AP clerk", limit_cents=0, can_override=[]),
-    "tom": dict(name="Tom Okafor", role="AP manager", limit_cents=1000000, can_override=["math", "tax_rate", "po_price", "po_qty", "date_terms", "date_stale", "dup_soft", "low_confidence", "not_on_page", "date_order", "currency", "injection"]),
-    "dana": dict(name="Dana Reyes", role="Controller", limit_cents=10000000, can_override=["math", "tax_rate", "po_price", "po_qty", "date_terms", "date_stale", "dup_soft", "low_confidence", "not_on_page", "date_order", "currency", "injection", "bank_changed", "period_closed", "vendor_lookalike", "po_missing", "date_future"]),
+    "tom": dict(name="Tom Okafor", role="AP manager", limit_cents=1000000, can_override=["math", "tax_rate", "po_price", "po_qty", "date_terms", "date_stale", "dup_soft", "low_confidence", "not_on_page", "date_order", "currency", "injection", "split"]),
+    "dana": dict(name="Dana Reyes", role="Controller", limit_cents=10000000, can_override=["math", "tax_rate", "po_price", "po_qty", "date_terms", "date_stale", "dup_soft", "low_confidence", "not_on_page", "date_order", "currency", "injection", "split", "period_closed", "vendor_lookalike", "po_missing", "date_future"]),
 }
 POLICY = {"today": "2026-11-20", "closed_through": "2026-10-31", "auto_post_limit_cents": 250000, "price_tolerance_bps": 200,
           "confidence_floor": 0.85, "ocr_floor": 0.70, "stale_days": 120, "math_tolerance_cents": 1, "fuzzy_vendor": 0.82,
-          "fx_to_usd": {"USD": 1.0, "EUR": 1.0842}, "base_currency": "USD", "ledger": "QuickBooks Online"}
+          "fx_to_usd": {"USD": 1.0, "EUR": 1.0842}, "base_currency": "USD", "ledger": "QuickBooks Online",
+          "contracts": {"renewal_warn_days": 60, "min_liability_cap_cents": 10000000, "governing_law": ["New York", "New Jersey", "Delaware"]}, "po_self_approve_cents": 500000,
+          "split_days": 7, "bank_cooloff_days": 3,
+          # payment runs go out on Tuesdays and Fridays; money costs 9% a year, being late 1.5% a month
+          "pay_weekdays": [1, 4], "bank_holidays": ["2026-11-26", "2026-12-25", "2027-01-01"], "cash_buffer_cents": 2500000, "capital_bps": 900, "late_bps_month": 150,
+          "ach": {"name": "ALDER FINCH FOODS", "id": "1931180042", "bank": "FOUNDRY ROW BANK", "routing": "123206972"}}
 
 # ---------------------------------------------------------------- page drawing
 WIDTH = {" ": .278, ".": .278, ",": .278, ":": .278, ";": .278, "-": .333, "/": .278, "(": .333, ")": .333, "&": .667, "$": .556, "#": .556, "%": .889,
@@ -269,7 +281,9 @@ def render(doc: dict) -> tuple:
     p.text(40, foot, "Remit by ACH to:", 8, True, "#444444")
     p.text(118, foot, doc["bank"], 8.5, True)
     printed["bank_account"] = doc["bank"]
-    p.text(40, foot + 13, f"Payment terms: net {doc['terms']} days. Thank you for your business.", 8, False, "#666666")
+    early = V[doc["vendor"]]["discount"] if doc["type"] == "invoice" and doc["vendor_name"] == V[doc["vendor"]]["name"] else None
+    terms = f"{early['bps'] / 100:g}% {early['days']}, net {doc['terms']} days" if early else f"net {doc['terms']} days"
+    p.text(40, foot + 13, f"Payment terms: {terms}. Thank you for your business.", 8, False, "#666666")
     if doc.get("hidden"):
         p.text(40, foot + 30, doc["hidden"], 6, False, "#f7f7f7")
     return pages, printed
@@ -357,6 +371,8 @@ def corpus():
     add("Model misread the total", "V-04", "SF-118377", "2026-11-18", svc(("LTL freight Newark to Portland, 4 pallets", 1, 118300)), route="exception", expect=["not_on_page", "math"], model={"total": ("1,188.00", 118800)})
     add("Model invented a PO number", "V-07", "MIT-4471", "2026-11-18", svc(("Laptop setup, 3 units", 3, 18500)), route="exception", expect=["not_on_page", "po_unknown"], model={"po_number": ("PO-5111", "PO-5111")})
     add("Faint scan, low confidence", "V-06", "BL-90019102", "2026-11-19", svc(("Electric service, Oct 1 to Oct 31, Annex", 1, 41280)), route="exception", expect=["low_confidence"], ocr=["BL-90019102", "412.80"], source="scan@alderfinch.example")
+    # one job billed in two parts, each under the auto-post limit
+    add("Bill split in two", "V-13", "WK-1211", "2026-11-16", svc(("Walk-in cooler, refrigerant and labor", 1, 120000)), tax=10200, show_tax=True, route="exception", expect=["split"], received="2026-11-19T15:20")
 
 
 def to_truth(d):

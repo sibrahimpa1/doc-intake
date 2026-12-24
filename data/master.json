@@ -17,7 +17,14 @@
     "88 Pier Road",
     "Newark, NJ 07114"
    ],
-   "status": "active"
+   "status": "active",
+   "contact": "Ana Duarte",
+   "phone": "973-555-0142",
+   "domain": "blue.example",
+   "discount": {
+    "bps": 200,
+    "days": 10
+   }
   },
   "V-02": {
    "name": "Cascade Packaging Supply",
@@ -35,7 +42,14 @@
     "1200 Mill Plain Blvd",
     "Vancouver, WA 98660"
    ],
-   "status": "active"
+   "status": "active",
+   "contact": "Neil Porter",
+   "phone": "360-555-0118",
+   "domain": "cascade.example",
+   "discount": {
+    "bps": 100,
+    "days": 10
+   }
   },
   "V-03": {
    "name": "Redwood Dairy Cooperative",
@@ -53,7 +67,11 @@
     "45 Creamery Lane",
     "Petaluma, CA 94952"
    ],
-   "status": "active"
+   "status": "active",
+   "contact": "Rosa Klein",
+   "phone": "707-555-0163",
+   "domain": "redwood.example",
+   "discount": null
   },
   "V-04": {
    "name": "Summit Freight Logistics",
@@ -71,7 +89,14 @@
     "7 Terminal Way",
     "Denver, CO 80216"
    ],
-   "status": "active"
+   "status": "active",
+   "contact": "Dispatch billing",
+   "phone": "303-555-0127",
+   "domain": "summit.example",
+   "discount": {
+    "bps": 150,
+    "days": 15
+   }
   },
   "V-05": {
    "name": "Lakeside Property Management",
@@ -89,7 +114,11 @@
     "300 Lakeshore Ave",
     "Portland, OR 97201"
    ],
-   "status": "active"
+   "status": "active",
+   "contact": "Lena Voss",
+   "phone": "503-555-0109",
+   "domain": "lakeside.example",
+   "discount": null
   },
   "V-06": {
    "name": "BrightLine Electric",
@@ -107,7 +136,11 @@
     "PO Box 5500",
     "Portland, OR 97228"
    ],
-   "status": "active"
+   "status": "active",
+   "contact": "Business accounts",
+   "phone": "503-555-0171",
+   "domain": "brightline.example",
+   "discount": null
   },
   "V-07": {
    "name": "Meridian IT Services",
@@ -125,7 +158,14 @@
     "19 Pearl Street, Suite 400",
     "Portland, OR 97204"
    ],
-   "status": "active"
+   "status": "active",
+   "contact": "Sam Whitlock",
+   "phone": "503-555-0134",
+   "domain": "meridian.example",
+   "discount": {
+    "bps": 100,
+    "days": 10
+   }
   },
   "V-08": {
    "name": "Ostrava Roastery Equipment s.r.o.",
@@ -143,7 +183,11 @@
     "Hornopolni 12",
     "702 00 Ostrava, Czechia"
    ],
-   "status": "active"
+   "status": "active",
+   "contact": "Petr Hanak",
+   "phone": "+420 555 010 188",
+   "domain": "ostrava.example",
+   "discount": null
   },
   "V-09": {
    "name": "Clearview Janitorial",
@@ -161,7 +205,11 @@
     "2210 SE Division St",
     "Portland, OR 97202"
    ],
-   "status": "active"
+   "status": "active",
+   "contact": "Marcus Bell",
+   "phone": "503-555-0186",
+   "domain": "clearview.example",
+   "discount": null
   },
   "V-10": {
    "name": "Fennel & Sage Marketing",
@@ -179,7 +227,14 @@
     "501 Alder St",
     "Seattle, WA 98104"
    ],
-   "status": "active"
+   "status": "active",
+   "contact": "Iris Tan",
+   "phone": "206-555-0155",
+   "domain": "fennel.example",
+   "discount": {
+    "bps": 200,
+    "days": 15
+   }
   },
   "V-11": {
    "name": "Ironclad Insurance Brokers",
@@ -197,7 +252,11 @@
     "141 W Jackson Blvd",
     "Chicago, IL 60604"
    ],
-   "status": "active"
+   "status": "active",
+   "contact": "Claims desk",
+   "phone": "312-555-0120",
+   "domain": "ironclad.example",
+   "discount": null
   },
   "V-12": {
    "name": "Old Mill Flour",
@@ -214,7 +273,11 @@
    "addr": [
     "9 Grist Road",
     "Salem, OR 97301"
-   ]
+   ],
+   "contact": "Office",
+   "phone": "503-555-0193",
+   "domain": "old.example",
+   "discount": null
   },
   "V-13": {
    "name": "Willamette Kitchen Repair",
@@ -232,7 +295,11 @@
     "640 NW Everett St",
     "Portland, OR 97209"
    ],
-   "status": "active"
+   "status": "active",
+   "contact": "Joel Marsh",
+   "phone": "503-555-0147",
+   "domain": "willamette.example",
+   "discount": null
   }
  },
  "gl": {
@@ -578,7 +645,8 @@
     "not_on_page",
     "date_order",
     "currency",
-    "injection"
+    "injection",
+    "split"
    ]
   },
   "dana": {
@@ -598,7 +666,7 @@
     "date_order",
     "currency",
     "injection",
-    "bank_changed",
+    "split",
     "period_closed",
     "vendor_lookalike",
     "po_missing",
@@ -631,6 +699,26 @@
     "Delaware"
    ]
   },
-  "po_self_approve_cents": 500000
+  "po_self_approve_cents": 500000,
+  "split_days": 7,
+  "bank_cooloff_days": 3,
+  "pay_weekdays": [
+   1,
+   4
+  ],
+  "bank_holidays": [
+   "2026-11-26",
+   "2026-12-25",
+   "2027-01-01"
+  ],
+  "cash_buffer_cents": 2500000,
+  "capital_bps": 900,
+  "late_bps_month": 150,
+  "ach": {
+   "name": "ALDER FINCH FOODS",
+   "id": "1931180042",
+   "bank": "FOUNDRY ROW BANK",
+   "routing": "123206972"
+  }
  }
 }

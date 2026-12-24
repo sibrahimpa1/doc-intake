@@ -12,7 +12,7 @@ def svc():
 
 def test_every_document_lands_somewhere(svc):
     counts = svc.s.counts("documents")
-    assert sum(counts.values()) == 45 and "needs_type" not in counts
+    assert sum(counts.values()) == 46 and "needs_type" not in counts
 
 
 def test_outage_retries_then_posts_once(svc):

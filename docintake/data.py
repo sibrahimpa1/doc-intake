@@ -12,6 +12,10 @@ def master() -> dict:
     return json.loads((ROOT / "data" / "master.json").read_text())
 
 
+def payables() -> dict:
+    return json.loads((ROOT / "data" / "payables.json").read_text())
+
+
 def corpus() -> list:
     return json.loads((ROOT / "data" / "docs" / "corpus.json").read_text())
 

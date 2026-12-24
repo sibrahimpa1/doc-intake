@@ -30,14 +30,26 @@ def _parts(item, master):
     return f, vid, master["vendors"].get(vid), master["pos"].get(f["po_number"]["value"])
 
 
+def _claim(item, vendor, po):
+    """A bill paid short carries its debit note as one negative line, so the ledger owes what we pay."""
+    s = item.ex.get("short")
+    return (-s["claim"], f"Debit note {s['note']}: not received or above the agreed price", gl_for(item.ex["lines"][int(min(s["lines"], key=int))], vendor, po)) if s else None
+
+
 def qbo_bill(item, master) -> dict:
+    """A Bill, or for a credit note a VendorCredit, whose amounts are positive."""
     f, vid, vendor, po = _parts(item, master)
-    lines = [{"DetailType": "AccountBasedExpenseLineDetail", "Amount": l["amount"] / 100, "Description": l["description"],
+    sign = -1 if item.ex["doc_type"] == "credit_note" else 1
+    lines = [{"DetailType": "AccountBasedExpenseLineDetail", "Amount": sign * l["amount"] / 100, "Description": l["description"],
               "AccountBasedExpenseLineDetail": {"AccountRef": {"value": gl_for(l, vendor, po), "name": master["gl"].get(gl_for(l, vendor, po))}}} for l in item.ex["lines"]]
     for key, label, gl in EXTRAS:
         if f[key]["value"]:
-            lines.append({"DetailType": "AccountBasedExpenseLineDetail", "Amount": f[key]["value"] / 100, "Description": label,
+            lines.append({"DetailType": "AccountBasedExpenseLineDetail", "Amount": sign * f[key]["value"] / 100, "Description": label,
                           "AccountBasedExpenseLineDetail": {"AccountRef": {"value": gl, "name": master["gl"][gl]}}})
+    claim = _claim(item, vendor, po)
+    if claim:
+        lines.append({"DetailType": "AccountBasedExpenseLineDetail", "Amount": claim[0] / 100, "Description": claim[1],
+                      "AccountBasedExpenseLineDetail": {"AccountRef": {"value": claim[2], "name": master["gl"].get(claim[2])}}})
     return {"VendorRef": {"value": vid, "name": vendor["name"] if vendor else f["vendor_name"]["value"]}, "DocNumber": f["invoice_number"]["value"],
             "TxnDate": f["invoice_date"]["value"], "DueDate": f["due_date"]["value"], "CurrencyRef": {"value": f["currency"]["value"]},
             "PrivateNote": f"AP intake {item.id}", "Line": lines}
@@ -45,11 +57,13 @@ def qbo_bill(item, master) -> dict:
 
 def xero_invoice(item, master) -> dict:
     f, vid, vendor, po = _parts(item, master)
+    claim = _claim(item, vendor, po)
     return {"Invoices": [{"Type": "ACCPAYCREDIT" if item.ex["doc_type"] == "credit_note" else "ACCPAY", "Contact": {"Name": vendor["name"] if vendor else f["vendor_name"]["value"]},
                           "InvoiceNumber": f["invoice_number"]["value"], "Date": f["invoice_date"]["value"], "DueDate": f["due_date"]["value"], "CurrencyCode": f["currency"]["value"],
                           "Status": "AUTHORISED", "LineAmountTypes": "Exclusive",
                           "LineItems": [{"Description": l["description"], "Quantity": l["qty"], "UnitAmount": l["unit_price"] / 100, "AccountCode": gl_for(l, vendor, po)} for l in item.ex["lines"]]
-                          + [{"Description": label, "Quantity": 1, "UnitAmount": f[key]["value"] / 100, "AccountCode": gl} for key, label, gl in EXTRAS if f[key]["value"]]}]}
+                          + [{"Description": label, "Quantity": 1, "UnitAmount": f[key]["value"] / 100, "AccountCode": gl} for key, label, gl in EXTRAS if f[key]["value"]]
+                          + ([{"Description": claim[1], "Quantity": 1, "UnitAmount": claim[0] / 100, "AccountCode": claim[2]}] if claim else [])}]}
 
 
 def idempotency_key(item) -> str:

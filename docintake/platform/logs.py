@@ -26,7 +26,7 @@ def setup(level="INFO", stream=None):
     root.setLevel(level)
     if not any(isinstance(h, _Ring) for h in root.handlers):
         root.addHandler(_Ring())
-    if stream is not None:
+    if stream is not None and not any(getattr(h, "stream", None) is stream for h in root.handlers):
         h = logging.StreamHandler(stream)
         h.setFormatter(JsonFormatter())
         root.addHandler(h)

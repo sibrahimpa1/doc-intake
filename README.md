@@ -78,9 +78,16 @@ Who can do what is enforced in code:
 
 - Whoever changed a document can't approve it.
 - Approvals follow each person's limit; foreign currency is converted first.
-- A changed bank account needs the Controller and a call-back reference.
+- A changed bank account is a case: one person calls the vendor, a second agrees, and the first payment to it waits a few days. A refused account is refused on every later document.
+- Whoever records a delivery can't approve the bill that waited for it.
 - Duplicates, unknown or blocked vendors and closed POs can't be overridden at all.
 - Every action goes into a hash-chained audit log, so an edited history is detectable.
+
+## Paying
+
+- **Partial deliveries.** A bill for more than arrived is paid for what came, with a debit note for the rest, or waits and moves by itself when the delivery is recorded.
+- **Payment plan.** Every open bill gets a payment day. Early-payment discounts are taken when they are worth more than the cash costs and the balance stays above the reserve on every day of the forecast.
+- **Payment runs.** One person prepares, another releases, and the release checks the accounts again. The result is a NACHA file.
 
 ## The desk
 
@@ -116,7 +123,7 @@ pip install -e ".[live]"
 export ANTHROPIC_API_KEY=...
 python -m docintake extract invoice.pdf
 python -m docintake key dana                             # the first API key, printed once
-PRODUCT_LIVE=1 DOCINTAKE_SERVICE=1 uvicorn docintake.api:service --port 8000   # upload with POST /api/documents
+PRODUCT_LIVE=1 uvicorn docintake.api:service --port 8000   # upload with POST /api/documents
 ```
 
 `.env.example` lists every variable. Gmail, Drive, QuickBooks, Xero and Slack run on mocks that record their calls; `LiveLedger` in `ledger.py` sends a bill to the QuickBooks sandbox but isn't wired into the service.

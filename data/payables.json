@@ -1,0 +1,195 @@
+{
+ "bills": [
+  {
+   "id": "B-2201",
+   "vendor": "V-01",
+   "number": "BH-20377",
+   "date": "2026-10-26",
+   "due": "2026-11-25",
+   "cents": 486000,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2202",
+   "vendor": "V-01",
+   "number": "BH-20431",
+   "date": "2026-11-13",
+   "due": "2026-12-13",
+   "cents": 1284000,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2203",
+   "vendor": "V-01",
+   "number": "BH-20466",
+   "date": "2026-11-17",
+   "due": "2026-12-17",
+   "cents": 742500,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2204",
+   "vendor": "V-02",
+   "number": "CP-76981",
+   "date": "2026-10-24",
+   "due": "2026-11-23",
+   "cents": 318400,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2205",
+   "vendor": "V-02",
+   "number": "CP-77165",
+   "date": "2026-11-13",
+   "due": "2026-12-13",
+   "cents": 527800,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2206",
+   "vendor": "V-03",
+   "number": "RD-6571",
+   "date": "2026-11-06",
+   "due": "2026-11-21",
+   "cents": 214300,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2207",
+   "vendor": "V-03",
+   "number": "RD-6650",
+   "date": "2026-11-12",
+   "due": "2026-11-27",
+   "cents": 268900,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2208",
+   "vendor": "V-03",
+   "number": "RD-6702",
+   "date": "2026-11-18",
+   "due": "2026-12-03",
+   "cents": 241700,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2209",
+   "vendor": "V-04",
+   "number": "SF-118052",
+   "date": "2026-11-06",
+   "due": "2026-12-06",
+   "cents": 396000,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2210",
+   "vendor": "V-04",
+   "number": "SF-118290",
+   "date": "2026-11-12",
+   "due": "2026-12-12",
+   "cents": 455200,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2211",
+   "vendor": "V-07",
+   "number": "MIT-4398",
+   "date": "2026-11-12",
+   "due": "2026-12-12",
+   "cents": 1160000,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2212",
+   "vendor": "V-09",
+   "number": "CJ-3377",
+   "date": "2026-11-09",
+   "due": "2026-11-24",
+   "cents": 112500,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2213",
+   "vendor": "V-10",
+   "number": "FS-1131",
+   "date": "2026-11-09",
+   "due": "2026-12-09",
+   "cents": 620000,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2214",
+   "vendor": "V-11",
+   "number": "IC-5540",
+   "date": "2026-10-28",
+   "due": "2026-11-27",
+   "cents": 238500,
+   "currency": "USD"
+  },
+  {
+   "id": "B-2215",
+   "vendor": "V-13",
+   "number": "WK-1179",
+   "date": "2026-11-03",
+   "due": "2026-11-18",
+   "cents": 87400,
+   "currency": "USD"
+  }
+ ],
+ "cash": {
+  "as_of": "2026-11-20",
+  "balance_cents": 7930000,
+  "flows": [
+   {
+    "date": "2026-11-23",
+    "label": "Wholesale receipts",
+    "cents": 1240000
+   },
+   {
+    "date": "2026-11-25",
+    "label": "Cafe card settlements",
+    "cents": 910000
+   },
+   {
+    "date": "2026-11-30",
+    "label": "Payroll",
+    "cents": -2860000
+   },
+   {
+    "date": "2026-12-01",
+    "label": "Wholesale receipts",
+    "cents": 2180000
+   },
+   {
+    "date": "2026-12-03",
+    "label": "Cafe card settlements",
+    "cents": 940000
+   },
+   {
+    "date": "2026-12-08",
+    "label": "Wholesale receipts",
+    "cents": 1660000
+   },
+   {
+    "date": "2026-12-10",
+    "label": "Cafe card settlements",
+    "cents": 960000
+   },
+   {
+    "date": "2026-12-15",
+    "label": "Payroll",
+    "cents": -2860000
+   },
+   {
+    "date": "2026-12-16",
+    "label": "Wholesale receipts",
+    "cents": 2350000
+   },
+   {
+    "date": "2026-12-18",
+    "label": "Cafe card settlements",
+    "cents": 1020000
+   }
+  ]
+ }
+}

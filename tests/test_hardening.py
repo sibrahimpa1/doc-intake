@@ -1,5 +1,8 @@
 """Each test here stands for a hole or a race that was found in the service and closed."""
 import json
+import os
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -286,3 +289,18 @@ def test_the_first_key_comes_from_the_console(monkeypatch, tmp_path, capsys):
     key = capsys.readouterr().out.strip().splitlines()[-1]
     assert Service(Store(str(tmp_path / "d.db"))).keys.verify(key) == "dana"
     assert main(["key", "nobody"]) == 1
+
+
+def test_an_account_number_typed_as_an_amount_is_refused():
+    q = run_queue()
+    for call in (lambda: q.correct("D-1035", "maya", "total", "026009593-7719004412"), lambda: q.correct_line("D-1035", "maya", 0, amount="7719004412000"), lambda: q.correct_line("D-1035", "maya", 0, unit_price=10 ** 13)):
+        with pytest.raises(Denied, match="amount"):
+            call()
+    assert not q.items["D-1035"].editors
+
+
+def test_importing_the_api_builds_no_service_and_logs_are_written_once(tmp_path):
+    """The worker imports the API module; a second service there wrote every log line twice."""
+    code = ("import io, os, logging; from docintake.platform import logs; import docintake.api as a; assert 'service' not in vars(a);"
+            "s = io.StringIO(); logs.setup(stream=s); logs.setup(stream=s); logging.getLogger('worker').info('once'); assert s.getvalue().count('once') == 1, s.getvalue()")
+    subprocess.run([sys.executable, "-c", code], check=True, env={**os.environ, "DOCINTAKE_DB": str(tmp_path / "x.db")}, cwd=str(Path(__file__).parent.parent))

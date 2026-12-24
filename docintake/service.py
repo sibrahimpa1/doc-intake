@@ -18,8 +18,9 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 
 from . import checks, doctypes, smart
-from .data import ROOT, CannotExtract, ReplayExtractor, blank, corpus, master
+from .data import ROOT, CannotExtract, ReplayExtractor, blank, corpus, master, payables
 from .ledger import _parts, gl_for, qbo_bill, xero_invoice
+from .payments import Payments
 from .platform.access import ApiKeys, RateLimit, Webhooks
 from .platform.adapters import Mock
 from .platform.audit import Audit
@@ -37,6 +38,12 @@ PERMISSIONS = {
     "document.approve": ["AP manager", "Controller"],
     "document.reject": ["AP clerk", "AP manager", "Controller"],
     "document.post": ["AP manager", "Controller"],
+    "delivery.record": ["AP clerk", "AP manager", "Controller"],
+    "bank.call": ["AP clerk", "AP manager", "Controller"],
+    "bank.decide": ["AP manager", "Controller"],
+    "payments.read": ["AP clerk", "AP manager", "Controller", "Auditor"],
+    "payments.prepare": ["AP clerk", "AP manager", "Controller"],
+    "payments.release": ["AP manager", "Controller"],
     "intake.run": ["AP clerk", "AP manager", "Controller"],
     "jobs.manage": ["Controller"],
     "settings.edit": ["Controller"],
@@ -93,7 +100,10 @@ class LedgerAdapter(Mock):
 class Service:
     def __init__(self, store=None, today=None, extractor=None, auth=None):
         self.m = master()
-        self.today = today or date.fromisoformat(self.m["policy"]["today"])
+        # the demo lives on one fixed day; a live service passes date.today and the calendar moves with it
+        self._clock = today if callable(today) else None
+        self.today = today() if self._clock else today or date.fromisoformat(self.m["policy"]["today"])
+        self.m["policy"]["today"] = self.today.isoformat()
         self.s = store or Store()
         self.audit = Audit(self.s)
         self.jobs = Jobs(self.s, self.audit, base_delay=60)
@@ -118,6 +128,11 @@ class Service:
             secret = ""  # a published secret is no secret
         self.webhooks = Webhooks(self.s, secret or (DEV_SECRET if self.allow_user_header else ""))
         self.queue = Queue(self.m, extractor or ReplayExtractor(), None)
+        self.queue.watch = self._watch
+        self.pay = Payments(self.queue, payables())
+        # everything besides documents that people change: loaded and saved with every action, like the documents
+        self.books = {"vendors": self.m["vendors"], "orders": self.m["pos"], "refused": self.m.setdefault("refused_accounts", {}),
+                      "cases": self.queue.cases, "bills": self.pay.bills, "runs": self.pay.runs}
         self.other = {}
         self.signals = {}  # document id -> spend watch result
         self.past = past = smart.history()
@@ -129,7 +144,14 @@ class Service:
                 self.s.set_setting(k, v)
         self.limits = RateLimit(self.s.clock, self.s.setting("rate_limit_per_minute"))
         self._versions = {}  # document id -> the version this process has in memory
+        self._pages = {b: {} for b in self.books}  # the same for the books: id -> (version, text)
         self._handlers()
+        with self.s.tx():  # a new database starts from the vendor file, the orders and the open bills
+            if not self.s.versions("vendors"):
+                self._flush()
+            else:
+                for b in self.books.values():
+                    b.clear()
         with self._work():
             pass
 
@@ -137,7 +159,7 @@ class Service:
     @staticmethod
     def _state(item):
         return {"doc": item.doc, "ex": item.ex, "raw": item.raw, "status": item.status, "approver": item.approver, "checks": item.checks,
-                "overrides": item.overrides, "editors": sorted(item.editors), "log": item.log, "posted_ref": item.posted_ref, "approved_by": item.approved_by}
+                "overrides": item.overrides, "editors": sorted(item.editors), "log": item.log, "posted_ref": item.posted_ref, "approved_by": item.approved_by, "waiting": item.waiting, "before": item.before}
 
     @contextmanager
     def _work(self):
@@ -146,14 +168,37 @@ class Service:
         with self.s.lock:
             try:
                 with self.s.tx():
+                    if self._clock:
+                        self.today = self._clock()
+                        self.m["policy"]["today"] = self.today.isoformat()
                     self._sync()
                     yield
+                    self._flush()
             except BaseException:
                 self._versions.clear()
+                for p in self._pages.values():
+                    p.clear()
                 raise
+
+    def _flush(self):
+        """Save every entry of the books that changed."""
+        for name, book in self.books.items():
+            for k, v in book.items():
+                text = json.dumps(v, sort_keys=True)
+                if self._pages[name].get(k, (0, None))[1] != text:
+                    self._pages[name][k] = (self.s.put(name, k, v, status=v.get("status")), text)
 
     def _sync(self):
         """The API and the worker share the database, not memory. Reload every document that moved on without us."""
+        for name, book in self.books.items():
+            have, pages = self.s.versions(name), self._pages[name]
+            for k in [k for k in book if k not in have]:
+                del book[k]
+            for k, v in have.items():
+                if pages.get(k, (None,))[0] != v or k not in book:
+                    row = self.s.get(name, k)
+                    book[k] = {x: y for x, y in row.items() if x not in ("_status", "_version")}
+                    pages[k] = (row["_version"], json.dumps(book[k], sort_keys=True))
         rows = self.s.versions("documents")
         stale = [k for k, v in rows.items() if self._versions.get(k) != v]
         for k in [k for k in (*self.queue.items, *self.other) if k not in rows]:  # never committed
@@ -180,6 +225,7 @@ class Service:
             it.raw, it.status, it.approver, it.checks = st["raw"], st["status"], st["approver"], st["checks"]
             it.overrides, it.editors, it.log = st["overrides"], set(st["editors"]), st["log"]
             it.posted_ref, it.approved_by = st["posted_ref"], st["approved_by"]
+            it.waiting, it.before = st.get("waiting"), st.get("before")
             self.queue.items[it.id] = it
         elif st:
             self.other[doc_id] = st
@@ -226,7 +272,6 @@ class Service:
                 ex = blank(d["id"])
             with self._work():
                 item = self.queue.ingest({k: v for k, v in d.items() if k != "_bytes"}, ex)
-                self._watch(item)
                 self._save(item)
                 self.audit.record("system", "document.checked", item.id, {"type": item.ex.get("doc_type", "invoice"), "status": item.status})
                 if item.status == "approved" and self.s.setting("auto_post"):
@@ -248,10 +293,11 @@ class Service:
                 name = self.s.setting("ledger")
                 payload = qbo_bill(item, self.m) if name == "quickbooks" else xero_invoice(item, self.m)
             # outside the transaction: a slow ledger must not block the desk. The key makes a repeat harmless.
-            res = self.adapters[name].call("create_bill", key=f"bill:{item.id}", payload=payload)
+            res = self.adapters[name].call("create_credit" if item.ex["doc_type"] == "credit_note" else "create_bill", key=f"bill:{item.id}", payload=payload)
             with self._work():
                 item = self.queue.items[p["id"]]
-                item.posted_ref, item.status = res["ref"], "posted"
+                item.posted_ref, item.status, item.before = res["ref"], "posted", None
+                self.pay.sync()
                 self.spend.record(self._vendor(item), abs(checks.amount_usd(item.ex, self.m)))
                 item.record(p.get("by", "system"), "posted", f"{name} {res['ref']}")
                 self._save(item)
@@ -320,7 +366,8 @@ class Service:
         """Every person's action goes through here: permission, the rule in workflow.py, storage, audit.
         expect_version (the If-Match of the API) refuses the action if someone else saved the document first."""
         perm = {"correct": "document.correct", "correct_line": "document.correct", "override": "document.override", "approve": "document.approve",
-                "reject": "document.reject", "hold": "document.correct", "release": "document.correct"}[action]
+                "reject": "document.reject", "hold": "document.correct", "release": "document.correct", "short": "document.correct", "wait": "document.correct",
+                "undo": "document.correct"}[action]
         u = self.roles.require(who, perm)
         with self._work():
             if doc_id not in self.queue.items:
@@ -333,14 +380,93 @@ class Service:
                 if learn and "gl" in args[1] and args[1]["gl"] != before:
                     self.gl.learn(self._vendor(item), item.ex["lines"][args[0]]["description"], args[1]["gl"])
             else:
+                if action == "undo":
+                    self._recall_post(self.queue.items[doc_id])
                 item = getattr(self.queue, action)(doc_id, who, *args)
-            if action != "approve":
-                self._watch(item)
             self._save(item)
             self.audit.record(who, f"document.{action}", doc_id, {"args": [str(a) for a in args], "status": item.status}, role=u["role"])
             if item.status == "approved" and action == "approve":
                 self._enqueue_post(item, who)
             return item
+
+    def _recall_post(self, item):
+        """Undoing an approval also takes its posting job back, unless the worker is already sending it."""
+        if item.status != "approved":
+            return
+        job = self._enqueue_post(item)
+        if self.jobs.get(job["id"])["status"] == "running":
+            raise Denied(f"{item.id} is being posted right now.")
+        self.s.x("UPDATE jobs SET status='dropped', finished_at=? WHERE id=?", (self.s.clock(), job["id"]))
+
+    def approve_many(self, who, doc_ids):
+        """Each bill on its own: one that can't be approved doesn't stop the others, and the answer says why."""
+        self.roles.require(who, "document.approve")
+        out = []
+        for d in list(dict.fromkeys(doc_ids))[:200]:
+            try:
+                item = self.act(who, "approve", d)
+                out.append({"id": d, "ok": item.status == "approved", "status": item.status, "why": None if item.status == "approved" else "The checks found something new."})
+            except (Denied, KeyError) as e:
+                out.append({"id": d, "ok": False, "status": None, "why": str(e) if isinstance(e, Denied) else "No such document."})
+        return out
+
+    def ways_out(self, who, doc_id):
+        """The open problems on a document with the actions that solve them, and the three-way match."""
+        self.roles.require(who, "document.read")
+        with self._work():
+            return {"fixes": self.queue.fixes(doc_id), "match": self.queue.match(doc_id)}
+
+    def _saved(self, items):
+        for item in items:
+            self._save(item)
+
+    # ---------- deliveries, bank changes, payment runs ----------
+    def receive(self, who, po_id, sku, qty, ref):
+        u = self.roles.require(who, "delivery.record")
+        with self._work():
+            moved = self.queue.receive(po_id, who, sku, qty, ref)
+            self._saved(moved)
+            self.audit.record(who, "delivery.recorded", po_id, {"sku": sku, "qty": qty, "ref": ref, "released": [i.id for i in moved]}, role=u["role"])
+            return {"order": po_id, "released": [{"id": i.id, "status": i.status} for i in moved]}
+
+    def bank_case(self, who, step, target, *args):
+        """step: verify (target is a document), call or decide (target is a case)."""
+        u = self.roles.require(who, "bank.decide" if step == "decide" else "bank.call")
+        with self._work():
+            c = getattr(self.queue, step)(target, who, *args)
+            self._saved([i for i in self.queue.items.values() if i.id in c["docs"] or (i.status != "posted" and i.ex["fields"]["bank_account"]["value"] == c["account"])])
+            self.audit.record(who, f"bank.{step}", c["id"], {"vendor": c["vendor"], "account": f"ending {c['account'][-4:]}", "status": c["status"], "calls": len(c["calls"])}, role=u["role"])
+            return dict(c)
+
+    def cases(self, who):
+        self.roles.require(who, "document.read")
+        with self._work():
+            return list(self.queue.cases.values())
+
+    def payment_plan(self, who, buffer=None, pins=None, discounts=True):
+        self.roles.require(who, "payments.read")
+        with self._work():
+            return self.pay.plan(buffer, pins, discounts)
+
+    def payment_runs(self, who):
+        self.roles.require(who, "payments.read")
+        with self._work():
+            return list(self.pay.runs.values())
+
+    def payment_run(self, who, step, *args):
+        """step: prepare, release, cancel or confirm."""
+        u = self.roles.require(who, "payments.release" if step == "release" else "payments.prepare")
+        with self._work():
+            r = getattr(self.pay, step)(who, *args)
+            self.audit.record(who, f"payments.{step}", r["id"], {"date": r["date"], "total": r["total"], "payments": len(r["payments"]), "sha256": r["file_sha"]}, role=u["role"])
+            return dict(r)
+
+    def payment_file(self, who, run_id):
+        u = self.roles.require(who, "payments.release")
+        with self._work():
+            text = self.pay.file(run_id)
+            self.audit.record(who, "payments.file", run_id, {"sha256": hashlib.sha256(text.encode()).hexdigest()}, role=u["role"])
+            return text
 
     def post(self, who, doc_id):
         """Post an approved bill now (when auto-post is off, or after a fix). The job key makes it once only."""

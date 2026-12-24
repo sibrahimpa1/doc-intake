@@ -1,6 +1,6 @@
 """The HTTP API over service.Service.
 
-    DOCINTAKE_SERVICE=1 uvicorn docintake.api:service --port 8000
+    uvicorn docintake.api:service --port 8000
 
 Callers send an API key. For local work DOCINTAKE_AUTH=dev also accepts an X-User header, which stands in
 for your identity provider; it is off unless you ask for it."""
@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import date
+from typing import Dict, List, Optional
 
 from .workflow import Denied
 
@@ -179,11 +181,13 @@ def service_app(svc=None):
             if type(index) is not int or not isinstance(changes, dict):
                 raise HTTPException(422, "Send index (a whole number) and changes (an object).")
             return view(guard(svc.act, x_user, "correct_line", doc_id, index, changes, expect_version=if_match), True)
+        if action == "verify":
+            return guard(svc.bank_case, x_user, "verify", doc_id)
         if action in ("filed", "rejected"):
             o = guard(svc.file_other, x_user, doc_id, action, body.get("note", ""))
             return {"id": doc_id, "status": o["status"]}
         args = {"correct": ("field", "value"), "override": ("check", "reason", "callback_ref"), "reject": ("reason",), "hold": ("reason",),
-                "approve": (), "release": ()}.get(action)
+                "approve": (), "release": (), "short": (), "wait": (), "undo": ()}.get(action)
         if args is None:
             raise HTTPException(404, "No such action.")
         values = [body.get(a) for a in args]
@@ -192,6 +196,55 @@ def service_app(svc=None):
         if action != "correct":
             values = [None if v is None else str(v) for v in values]
         return view(guard(svc.act, x_user, action, doc_id, *values, expect_version=if_match), True)
+
+    @app.get("/api/documents/{doc_id}/fixes")
+    def fixes(doc_id: str, x_user: str = Depends(identity)):
+        """Each open problem with the actions that solve it."""
+        return guard(svc.ways_out, x_user, doc_id)
+
+    @app.post("/api/approvals")
+    def approvals(ids: List[str] = Body(..., embed=True, max_length=200), x_user: str = Depends(identity)):
+        return guard(svc.approve_many, x_user, ids)
+
+    # ---------- deliveries, bank changes, payments ----------
+    @app.post("/api/orders/{po_id}/deliveries")
+    def delivery(po_id: str, sku: str = Body(..., max_length=40), qty: int = Body(...), ref: str = Body(..., max_length=80), x_user: str = Depends(identity)):
+        return guard(svc.receive, x_user, po_id, sku, qty, ref)
+
+    @app.get("/api/bank-cases")
+    def bank_cases(x_user: str = Depends(identity)):
+        return guard(svc.cases, x_user)
+
+    @app.post("/api/bank-cases/{case_id}/call")
+    def bank_call(case_id: str, outcome: str = Body(...), spoke_to: str = Body("", max_length=120), ref: str = Body("", max_length=80), x_user: str = Depends(identity)):
+        return guard(svc.bank_case, x_user, "call", case_id, outcome, spoke_to, ref)
+
+    @app.post("/api/bank-cases/{case_id}/decide")
+    def bank_decide(case_id: str, agree: bool = Body(...), reason: str = Body("", max_length=500), x_user: str = Depends(identity)):
+        return guard(svc.bank_case, x_user, "decide", case_id, agree, reason)
+
+    @app.post("/api/payments/plan")
+    def payment_plan(buffer: Optional[int] = Body(None, ge=0, le=10**12), pins: Dict[str, str] = Body({}, max_length=500), discounts: bool = Body(True), x_user: str = Depends(identity)):
+        """A plan to look at. Nothing is saved, so any reserve and any pinned dates can be tried."""
+        return guard(svc.payment_plan, x_user, buffer, pins, discounts)
+
+    @app.get("/api/payments/runs")
+    def payment_runs(x_user: str = Depends(identity)):
+        return guard(svc.payment_runs, x_user)
+
+    @app.post("/api/payments/runs")
+    def prepare_run(date: str = Body(..., max_length=10), bills: List[str] = Body(..., max_length=500), x_user: str = Depends(identity)):
+        return guard(svc.payment_run, x_user, "prepare", date, bills)
+
+    @app.get("/api/payments/runs/{run_id}/file")
+    def run_file(run_id: str, x_user: str = Depends(identity)):
+        return Response(guard(svc.payment_file, x_user, run_id), media_type="text/plain", headers={"Content-Disposition": 'attachment; filename="payment-run.ach"'})
+
+    @app.post("/api/payments/runs/{run_id}/{step}")
+    def run_step(run_id: str, step: str, body: dict = Body({}), x_user: str = Depends(identity)):
+        if step not in ("release", "cancel", "confirm"):
+            raise HTTPException(404, "release, cancel or confirm")
+        return guard(svc.payment_run, x_user, step, run_id, *([str(body.get("ref") or "")[:80]] if step == "confirm" else []))
 
     # ---------- jobs, audit, settings ----------
     @app.post("/api/intake/run")
@@ -300,11 +353,11 @@ def open_service():
     from .platform.store import Store
     from .service import Service
 
-    extractor = None
+    extractor = today = None
     if os.environ.get("PRODUCT_LIVE") == "1" and os.environ.get("ANTHROPIC_API_KEY"):
         from .extract import ClaudeExtractor
-        extractor = ClaudeExtractor()
-    return Service(Store(os.environ.get("DOCINTAKE_DB", "var/docintake.db")), extractor=extractor, auth=os.environ.get("DOCINTAKE_AUTH", "keys"))
+        extractor, today = ClaudeExtractor(), date.today
+    return Service(Store(os.environ.get("DOCINTAKE_DB", "var/docintake.db")), today=today, extractor=extractor, auth=os.environ.get("DOCINTAKE_AUTH", "keys"))
 
 
 def _service():
@@ -316,4 +369,9 @@ def _service():
     return service_app(open_service())
 
 
-service = _service() if FastAPI and os.environ.get("DOCINTAKE_SERVICE") == "1" else None
+def __getattr__(name):
+    """`uvicorn docintake.api:service` builds the service. Importing this module (as the worker does) doesn't."""
+    if name == "service":
+        globals()["service"] = _service()
+        return globals()["service"]
+    raise AttributeError(name)
