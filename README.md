@@ -4,11 +4,13 @@ Accounts payable from the inbox to the bank file. Docket reads invoices, checks 
 
 **Live demo: https://sibrahimpa1.github.io/doc-intake/** (made-up company, synthetic documents, sample readings)
 
-![The review desk](docs/screenshots/desk.png)
+![Overview](docs/screenshots/overview.png)
 
 ## What it does
 
 **Checks every document.** The model quotes where it read each value; code compares the quote with the page. Then: duplicates, look-alike and blocked vendors, changed bank accounts, arithmetic and tax, three-way match, closed periods, currency, bills split to stay under the approval limit, text on the page aimed at an AI. Each problem comes with the fixes that would solve it. A corrected value is offered only after the rules have been run on the result.
+
+![A document beside its fields](docs/screenshots/desk.png)
 
 **Handles bank changes as cases.** An invoice can't change where money goes. One person calls the number in the vendor file, a second person decides, and the first payment to a new account waits a few days. The vendor isn't paid while the case is open, and a refused account stays refused on every later document.
 
