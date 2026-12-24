@@ -119,7 +119,7 @@ class Service:
             "quickbooks": LedgerAdapter("QuickBooks Online"),
             "xero": LedgerAdapter("Xero"),
             "slack": Mock("Slack notifications"),
-            "claude": Mock("Claude extraction (replayed)"),
+            "claude": Mock("Document reading (sample)"),
         }
         self.keys = ApiKeys(self.s, self.roles)
         self.allow_user_header = (auth or os.environ.get("DOCINTAKE_AUTH", "dev")) == "dev"

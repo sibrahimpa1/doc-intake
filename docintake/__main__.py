@@ -104,11 +104,11 @@ def main(argv=None) -> int:
         show(q.items[a.arg])
         return 0
     s = score(q)
-    print("AP intake demo: recorded extractions, real checks\n")
+    print("AP intake demo: sample readings, real checks\n")
     for r in s["rows"]:
         print(f"  {r['id']}  {'ok ' if r['ok'] else 'BAD'} {r['got']:<15}{r['title']}  {', '.join(r['found'])}")
     print(f"\n{s['routed_right']} of {s['documents']} routed correctly. Planted problems caught: {s['planted_caught']} of {s['planted']}. "
-          f"False alarms on clean bills: {s['false_alarms']}. Wrong model values that could post: {s['wrong_through']}.")
+          f"False alarms on clean bills: {s['false_alarms']}. Wrong readings that could post: {s['wrong_through']}.")
     Path("out").mkdir(exist_ok=True)
     Path("out/score.json").write_text(json.dumps(s, indent=1))
     if a.site:

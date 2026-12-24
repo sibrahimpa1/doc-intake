@@ -3,7 +3,7 @@ WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY docintake docintake
 COPY data data
-COPY recordings recordings
+COPY readings readings
 RUN pip install --no-cache-dir -e ".[live]" && useradd --system --uid 10001 docket && mkdir /data && chown docket /data
 USER docket
 ENV DOCINTAKE_DB=/data/docintake.db PYTHONUNBUFFERED=1

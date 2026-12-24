@@ -2,7 +2,7 @@
 
 Accounts payable from the inbox to the bank file. Docket reads invoices, checks them, puts the doubtful ones on a review desk, posts the rest to QuickBooks or Xero, and plans what to pay and when. It also reads contracts, W-9s and purchase orders.
 
-**Live demo: https://sibrahimpa1.github.io/doc-intake/** (made-up company, synthetic documents, recorded model output)
+**Live demo: https://sibrahimpa1.github.io/doc-intake/** (made-up company, synthetic documents, sample readings)
 
 ![The review desk](docs/screenshots/desk.png)
 
@@ -70,6 +70,7 @@ mail, Drive, upload ─▶ read ─▶ check ─┬─ clean, under the limit �
 
 ## Limits
 
+- The demo and the tests use sample readings written with the documents, some wrong on purpose, so the Accuracy page tests the checks, not a model. `python -m docintake extract` calls the real API.
 - Gmail, Drive, QuickBooks, Xero and Slack are stand-ins that record their calls. `LiveLedger` can send a bill to the QuickBooks sandbox but isn't connected to the service.
 - Vendors, orders, open bills and the cash forecast are loaded from `data/`. A real deployment would sync them.
 - Sign-in is by API key. The `X-User` header is for local use and works only with `DOCINTAKE_AUTH=dev`.

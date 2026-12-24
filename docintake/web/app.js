@@ -119,7 +119,7 @@ function shell(r, bar) {
   const open = desk.items.filter(x => x.status === "exception" || x.status === "needs_approval").length, dark = isDark();
   $("#top").innerHTML = html`<a class="brand" href="#queue">Docket</a>
     <nav aria-label="Main">${TABS.map(([k, l]) => html`<a href="#${k}" ${r.tab === k ? html`aria-current="page"` : ""}>${l}${k === "queue" && open ? html` <span class="n">${open}</span>` : ""}</a>`)}</nav>
-    <div class="side"><a href="${REPO}" title="A made-up company with synthetic documents and recorded model output. The source is on GitHub.">Demo data</a><button data-act="keys">Keys</button><button data-act="theme">${dark ? "Light" : "Dark"}</button></div>`;
+    <div class="side"><a href="${REPO}" title="A made-up company with synthetic documents and sample readings. The source is on GitHub.">Demo data</a><button data-act="keys">Keys</button><button data-act="theme">${dark ? "Light" : "Dark"}</button></div>`;
   $("#bar").innerHTML = html`<label class="who"><span>Working as</span><select id="user">${Object.entries(SV.users).map(([k, u]) => html`<option value="${k}" ${k === ui.user ? "selected" : ""}>${u.name}, ${u.role}</option>`)}</select></label><div class="acts">${bar || ""}</div>`;
 }
 let shown = "";
@@ -132,7 +132,7 @@ function render() {
   $("#main").innerHTML = v.main; shell(r, v.bar);
   for (const el of $$("[data-scroll]")) if (keep[el.dataset.scroll]) el.scrollTop = keep[el.dataset.scroll];
   const on = $(".list [aria-current]"); if (on) on.scrollIntoView({ block: "nearest" });
-  const tab = $("#top [aria-current]"); if (tab) tab.parentNode.scrollLeft = tab.offsetLeft - tab.parentNode.offsetLeft - 40;
+  const tab = $("#top [aria-current]"); if (tab) { const nav = tab.parentNode; nav.scrollLeft = tab.offsetLeft - nav.offsetLeft - 40; nav.scrollTop = tab.offsetTop - nav.offsetTop - 40; }
   const el = focus && (same || ["q", "flt", "user"].includes(focus)) && document.getElementById(focus); if (el && el !== document.body) el.focus({ preventScroll: true });
   document.title = (v.title ? v.title + " · " : "") + "Docket"; shown = here;
 }

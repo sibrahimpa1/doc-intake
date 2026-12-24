@@ -109,7 +109,7 @@ function sheet(it, fixes) {
     <div class="fields">${fields}</div>
     ${lines.length ? html`<table class="lines"><thead><tr><th>Item</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead><tbody>${lines}</tbody></table>` : ""}
     ${match.length ? html`<h2><a href="#orders/${f.po_number.value}">${f.po_number.value}</a></h2><div class="wide"><table class="match"><thead><tr><th>Item</th><th>Ordered</th><th>Received</th><th>Billed before</th><th>This bill</th><th>PO price</th></tr></thead><tbody>${match.map(r => html`<tr><td>${r.sku}</td><td>${r.ordered}</td><td class="${r.billed > r.received - r.before ? "off" : ""}">${r.received}</td><td>${r.before}</td><td class="${r.billed > r.received - r.before ? "off" : ""}">${r.billed}</td><td class="${r.pay_price < r.price ? "off" : ""}">${cents(r.po_price)}</td></tr>`)}</tbody></table></div>` : ""}
-    <details class="log" ${ui.log ? "open" : ""}><summary>History</summary><ol>${it.log.map(e => html`<li><b>${e.who === "system" || e.who === "model" ? e.who : first(e.who)}</b> ${e.action.replace(/_/g, " ")}${e.detail ? html` <span>${e.detail}</span>` : ""}</li>`)}</ol></details></div></section>`;
+    <details class="log" ${ui.log ? "open" : ""}><summary>History</summary><ol>${it.log.map(e => html`<li><b>${e.who === "system" ? e.who : e.who === "model" ? "sample reading" : first(e.who)}</b> ${e.action.replace(/_/g, " ")}${e.detail ? html` <span>${e.detail}</span>` : ""}</li>`)}</ol></details></div></section>`;
 }
 function deskBar(it) {
   if (picked.size) {

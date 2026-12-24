@@ -1,4 +1,4 @@
-"""The synthetic world: vendor master, POs, policy, the document corpus and recorded extractions."""
+"""The synthetic world: vendor master, POs, policy, the document corpus and sample readings."""
 from __future__ import annotations
 
 import copy
@@ -21,7 +21,7 @@ def corpus() -> list:
 
 
 def recording(doc_id: str) -> dict:
-    return json.loads((ROOT / "recordings" / f"{doc_id}.json").read_text())
+    return json.loads((ROOT / "readings" / f"{doc_id}.json").read_text())
 
 
 class CannotExtract(Exception):
@@ -37,11 +37,11 @@ def blank(doc_id: str) -> dict:
 
 
 class ReplayExtractor:
-    """Recorded model output, so the demo and CI need no API key. An uploaded sample finds its recording by content."""
-    name = "replay"
+    """Sample readings generated with the documents, so the demo and CI need no API key. An uploaded sample is found by its content."""
+    name = "sample reading"
 
     def extract(self, doc: dict) -> dict:
-        known = doc["id"] if (ROOT / "recordings" / f"{doc['id']}.json").exists() else next((d["id"] for d in corpus() if d["sha256"] == doc.get("sha256")), None)
+        known = doc["id"] if (ROOT / "readings" / f"{doc['id']}.json").exists() else next((d["id"] for d in corpus() if d["sha256"] == doc.get("sha256")), None)
         if not known:
-            raise CannotExtract("No recorded reading for this file")
+            raise CannotExtract("No sample reading for this file")
         return {**copy.deepcopy(recording(known)), "id": doc["id"]}

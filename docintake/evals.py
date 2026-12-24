@@ -1,4 +1,4 @@
-"""Scores the pipeline against hand-set truth: how well the model read each field, whether every planted
+"""Scores the pipeline against hand-set truth: how many fields of each reading match, whether every planted
 problem was caught, whether clean invoices flow straight through, and whether any wrong value could post."""
 from __future__ import annotations
 

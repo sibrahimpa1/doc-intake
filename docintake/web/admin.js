@@ -45,9 +45,9 @@ const SETTINGS = {
   },
   accuracy() {
     const s = D.score, lab = k => (FIELDS.find(x => x[0] === k) || [k, k])[1];
-    return html`<h1>Accuracy</h1><p class="sub">${s.documents} documents with hand-set answers, scored on every build</p>${table(["Measure", ">Result"], [["Planted problems caught", `${s.planted_caught} of ${s.planted}`], ["Clean bills stopped by mistake", `${s.false_alarms} of ${s.clean}`], ["Wrong readings that could be posted", String(s.wrong_through)], ["Bills that needed nobody", `${s.straight_through} of ${s.bills}`]])}
-      <h2>Read correctly</h2>${table(["Field", ">Correct"], Object.entries(s.field_accuracy).sort((a, b) => a[1] - b[1]).map(([k, v]) => [lab(k), (v * 100).toFixed(1) + "%"]))}
-      <h2>Documents</h2>${table(["Document", "Case", "Result", "Model"], s.rows.map(r => [docLink(r.id), r.title, r.ok ? STATUS[r.got] : `Wrong: ${STATUS[r.got]}`, r.model_wrong.length ? `Misread ${r.model_wrong.map(lab).join(", ").toLowerCase()}` : ""]))}`;
+    return html`<h1>Accuracy</h1><p class="sub">${s.documents} documents with hand-set answers and sample readings, scored on every build</p>${table(["Measure", ">Result"], [["Planted problems caught", `${s.planted_caught} of ${s.planted}`], ["Clean bills stopped by mistake", `${s.false_alarms} of ${s.clean}`], ["Wrong readings that could be posted", String(s.wrong_through)], ["Bills that needed nobody", `${s.straight_through} of ${s.bills}`]])}
+      <h2>Sample readings that match</h2>${table(["Field", ">Correct"], Object.entries(s.field_accuracy).sort((a, b) => a[1] - b[1]).map(([k, v]) => [lab(k), (v * 100).toFixed(1) + "%"]))}
+      <h2>Documents</h2>${table(["Document", "Case", "Result", "Sample reading"], s.rows.map(r => [docLink(r.id), r.title, r.ok ? STATUS[r.got] : `Wrong: ${STATUS[r.got]}`, r.model_wrong.length ? `Misread ${r.model_wrong.map(lab).join(", ").toLowerCase()}` : ""]))}`;
   },
   learning() {
     const vn = v => (M().vendors[v] || {}).name || v, odd = Object.entries(SV.signals).filter(([, g]) => g.unusual), rules = SV.gl_rules.filter(r => r.weight >= 4 && r.gl !== (M().vendors[r.vendor] || {}).gl);

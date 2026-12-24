@@ -1,7 +1,7 @@
 """Builds the synthetic accounts-payable world: vendor master, purchase orders, goods receipts, policy,
 and a mailbox of invoices rendered as real PDFs with word positions (what OCR or a PDF text layer gives).
 
-Each document has hand-set ground truth. recordings/<id>.json holds what the model "read", including
+Each document has hand-set ground truth. readings/<id>.json is a sample reading written by this script, not model output, with
 the misreads and invented values real extractors produce, so the checks can be tested offline.
 
     python data/make_corpus.py
@@ -399,14 +399,14 @@ def to_recording(d, truth, printed):
         f["invoice_number"]["confidence"] = 0.71
         f["total"]["confidence"] = 0.68
     lines = [{**l, "evidence": printed["lines"][i]["amount"], "confidence": 0.97} for i, l in enumerate(truth["lines"])]
-    return {"id": d["id"], "model": "replay: recorded extraction", "doc_type": truth["doc_type"], "fields": f, "lines": lines}
+    return {"id": d["id"], "model": "sample reading", "doc_type": truth["doc_type"], "fields": f, "lines": lines}
 
 
 def main():
     corpus()
     (ROOT / "data" / "docs").mkdir(parents=True, exist_ok=True)
     (ROOT / "samples").mkdir(exist_ok=True)
-    (ROOT / "recordings").mkdir(exist_ok=True)
+    (ROOT / "readings").mkdir(exist_ok=True)
     files, out = {}, []
     for d in DOCS:
         pages, printed = render(d)
@@ -421,7 +421,7 @@ def main():
         out.append({"id": d["id"], "title": d["title"], "file": f"{d['id']}.pdf", "sha256": hashlib.sha256(blob).hexdigest(), "received_at": d["received_at"],
                     "source": d["source"], "sender": d["sender"], "expect": d["expect"], "route": d["route"], "truth": truth,
                     "pages": [{"w": p.w, "h": p.h, "tokens": p.tokens, "rects": p.rects} for p in pages]})
-        (ROOT / "recordings" / f"{d['id']}.json").write_text(json.dumps(to_recording(d, truth, printed), indent=1))
+        (ROOT / "readings" / f"{d['id']}.json").write_text(json.dumps(to_recording(d, truth, printed), indent=1))
     out.sort(key=lambda x: x["received_at"])
     (ROOT / "data" / "docs" / "corpus.json").write_text(json.dumps(out, separators=(",", ":")))
     vendors = {k: {x: y for x, y in v.items() if x not in ("layout", "accent")} for k, v in V.items()}
