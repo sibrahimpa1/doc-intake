@@ -15,6 +15,7 @@ from datetime import date, timedelta
 from . import checks
 from .bankcase import account_ok, routing_ok
 from .parse import days_between, squash
+from .statement import reconcile
 from .workflow import Denied
 
 HORIZON = 32  # days
@@ -238,6 +239,14 @@ class Payments:
 
     def plan(self, buffer=None, pins=None, discounts=True):
         return plan(self.open_bills(), self.cash_now(), self.master["policy"], buffer, pins, discounts)
+
+    def statement(self, doc_id) -> dict:
+        """A vendor's statement, line by line against our books."""
+        item = self.q.items[doc_id]
+        if item.ex["doc_type"] != "statement":
+            raise Denied(f"{doc_id} isn't a statement.")
+        self.sync()
+        return reconcile(item, self.q, self.bills)
 
     # ---------- runs ----------
     def _payments(self, on, ids):

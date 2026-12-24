@@ -165,6 +165,17 @@ body:has(.bulk) #toasts { bottom: 96px; }
 @keyframes up { from { opacity: 0; transform: translateY(8px); } }
 .back { display: none; } .only-small { display: none; }
 
+.recon { display: block; } .recon .card-head { margin-bottom: 18px; }
+.bridge { display: grid; gap: 12px; } .bridge li { display: grid; grid-template-columns: 158px minmax(60px, 1fr) 92px; gap: 14px; align-items: center; } .bridge b { text-align: right; } .bridge .tot { font-weight: 600; } .bridge li:not(.tot) b { font-weight: 550; }
+.bridge .track { position: relative; height: 22px; border-radius: 7px; background: color-mix(in oklab, var(--ink) 5%, transparent); } .bridge i { position: absolute; top: 0; bottom: 0; min-width: 4px; border-radius: 6px; background: var(--bad); }
+.bridge .tot i { background: var(--brand); } .bridge .wait i { background: var(--a1); } .bridge .less i { background: var(--good); }
+.fit, .recon { container-type: inline-size; }
+@container (max-width: 440px) {
+  .bridge li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; } .bridge .track { grid-row: 2; grid-column: 1 / -1; height: 14px; }
+  .recon-lines thead { display: none; } .recon-lines tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 14px 18px; border-top: 1px solid var(--line); } .recon-lines tbody tr:first-child { border-top: 0; }
+  .recon-lines tr > td:nth-child(n) { border: 0; padding: 0; height: auto; } .recon-lines td:nth-child(2) { text-align: right; } .recon-lines td.r { text-align: left; } .recon-lines td.r:last-child { text-align: right; } .recon-lines td.r:not(:empty)::before { content: attr(data-l) " "; color: var(--muted); font-size: 12px; font-weight: 400; }
+}
+.recon-lines tr:hover td { background: var(--well); } .message { white-space: pre-line; overflow-wrap: anywhere; background: var(--well); border: 1px solid var(--line); border-radius: var(--r2); padding: 16px 18px; }
 @media (max-width: 1240px) { .g-side { grid-template-columns: minmax(0, 1fr) 310px; } .split { grid-template-columns: 270px minmax(0, 1fr); } .reserve { grid-template-columns: auto minmax(100px, 1fr) auto; } .queue a { grid-template-columns: minmax(140px, 1.2fr) minmax(130px, 1.2fr) 100px 16px; } .queue .date { display: none; } .callform fieldset { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 1100px) {
   .app { grid-template-columns: 208px minmax(0, 1fr); } #main { padding: 24px 22px 48px; } .g-top, .g-side { grid-template-columns: minmax(0, 1fr); } .split.set { grid-template-columns: minmax(0, 1fr); } .split.set .pick { position: static; padding: 6px; } .split.set .pick ul { display: flex; overflow: auto; scrollbar-width: none; } .split.set .pick a { white-space: nowrap; } .split.set .pick b { overflow: visible; }

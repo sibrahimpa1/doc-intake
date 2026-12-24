@@ -10,7 +10,7 @@ from pathlib import Path
 from .data import ROOT, master, payables
 
 WEB = Path(__file__).parent / "web"
-SCRIPTS = ("rules.js", "engine.js", "icons.js", "app.js", "home.js", "desk.js", "books.js", "admin.js")
+SCRIPTS = ("rules.js", "engine.js", "icons.js", "app.js", "home.js", "desk.js", "books.js", "statement.js", "admin.js")
 KEEP = ("id", "title", "file", "sha256", "received_at", "source", "sender", "pages")
 
 

@@ -148,6 +148,21 @@
     return recs.join("\n") + "\n";
   }
 
+  /* ---------- a vendor's statement against our books (statement.py) ---------- */
+  const LABELS = { review: "Still in review", missing: "Invoices we don't have", credit: "Credits we don't have", differs: "Different amounts", short: "Debit notes they haven't booked",
+    paid: "Already paid", rejected: "Rejected by us", repeat: "Listed twice", unread: "Not on the page", later: "Newer than the statement", extra: "Not on their statement", sum: "Their lines don't add up" };
+  function message(number, on, theirs, ours, lines, cur, off) {
+    const say = c => R.fmt(c, cur), asks = [];
+    for (const r of lines) {
+      const ask = { missing: `Please send invoice ${r.ref} (${say(r.theirs)}). We don't have it.`, credit: `Please send credit note ${r.ref} (${say(r.theirs)}). We don't have it.`,
+        differs: `Please check ${r.ref}. Your statement says ${say(r.theirs)}, ${r.note ? `it is ${r.note[0].toLowerCase()}${r.note.slice(1)}` : `the invoice we have says ${say(r.ours)}`}.`, short: `Please book our debit note ${r.note} for ${say(r.theirs - r.ours)} against ${r.ref}.`,
+        paid: `${r.ref} (${say(r.theirs)}) is paid on our side. Please match the payment.`, rejected: `We rejected ${r.ref}: ${r.note.replace(/\.+$/, "")}. Please cancel or correct it.`, repeat: `${r.ref} is listed twice.` }[r.kind];
+      if (ask) asks.push("- " + ask);
+    }
+    if (off) asks.push(`- The lines add to ${say(theirs - off)}, not ${say(theirs)}.`);
+    return asks.length ? ["Hello,", "", `Your statement ${number || ""}`.trimEnd() + (on ? ` of ${"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ")[on.slice(5, 7) - 1]} ${+on.slice(8)}, ${on.slice(0, 4)}` : "") + ` shows ${say(theirs)}. Our books show ${say(ours)}.`, "", ...asks, "", "Thank you,", "Accounts Payable"].join("\n") : null;
+  }
+
   /* ---------- the queue and the payment runs ---------- */
   class Desk {
     /* `world`: {master, docs, payables}. `hooks.watch(item)` is the last look at each checked bill, `hooks.now()` stamps the log. */
@@ -483,6 +498,45 @@
         const v = this.m.vendors[b.vendor] || {}, d = b.cents > 0 ? v.discount : null, rate = this.m.policy.fx_to_usd[b.currency] ?? 1;
         return { id: b.id, vendor: b.vendor, cents: Math.floor(Math.abs(b.cents) * rate + 0.5) * (b.cents >= 0 ? 1 : -1), due: b.due, disc_bps: d ? d.bps : 0, disc_by: d ? shift(b.date, d.days) : null, not_before: v.bank_from || null, hold: this.billHold(b.vendor) };
       });
+    }
+    statement(id) {
+      const it = this.get(id), f = it.ex.fields;
+      if (it.ex.doc_type !== "statement") no(`${id} isn't a statement.`);
+      this.sync();
+      const vid = this.vendorOf(it), cur = f.currency.value || "USD", on = f.invoice_date.value, theirs = f.total.value || 0, page = R.squash(this.doc[id].pages.flatMap(p => p.tokens.map(t => t.t)).join(" "));
+      const booked = new Map(), queued = new Map(), seen = new Set(), used = new Set(), lines = [], payable = i => i.ex.short ? i.ex.short.payable : i.ex.fields.total.value || 0;
+      const rank = b => (b.currency !== cur ? 2 : 0) + (b.status === "paid" ? 1 : 0), mine = Object.values(this.s.bills).filter(b => vid && b.vendor === vid).sort(lt(b => b.id)).sort((a, b) => rank(a) - rank(b));
+      const printed = (l, ref) => !!l.evidence && page.includes(R.squash(ref)) && page.includes(R.squash(l.evidence)) && [l.evidence, ...l.evidence.trim().split(/\s+/)].some(w => R.money(w) === l.amount);
+      if (vid) {
+        for (const b of mine) { const k = R.normNumber(b.number); if (k && !booked.has(k)) booked.set(k, b); }
+        for (const i of this.items) if (!R.NOT_BILLS.includes(i.ex.doc_type) && i.status !== "posted" && this.vendorOf(i) === vid) { const k = R.normNumber(i.ex.fields.invoice_number.value); if (k && (!queued.has(k) || queued.get(k).status === "rejected")) queued.set(k, i); }
+      }
+      const owed = mine.filter(b => b.status !== "paid" && b.currency === cur), ours = owed.reduce((a, b) => a + b.cents, 0);
+      for (const l of it.ex.lines) {
+        const k = R.normNumber(l.sku), amount = l.amount, ref = l.sku || l.description, row = { ref, desc: l.description, theirs: amount, ours: 0, kind: amount >= 0 ? "missing" : "credit", id: null, note: "" };
+        lines.push(row);
+        if (k && seen.has(k)) { row.kind = "repeat"; continue; }
+        seen.add(k);
+        const b = booked.get(k), d = queued.get(k);
+        if (!printed(l, ref)) { row.kind = "unread"; if (owed.includes(b)) { used.add(b.id); row.id = b.id; row.ours = b.cents; } continue; }
+        if (b && b.currency !== cur) { row.id = b.id; row.kind = "differs"; row.note = `In our books as ${R.fmt(b.cents, b.currency)}`; }
+        else if (b) {
+          used.add(b.id);
+          const short = this.s.items[b.id] && this.s.items[b.id].ex.short, paid = b.status === "paid";
+          row.id = b.id; row.ours = paid ? 0 : b.cents;
+          if (paid) { row.kind = "paid"; row.note = b.run || ""; }
+          else if (b.cents === amount) row.kind = "match";
+          else if (short && b.cents + short.claim === amount) { row.kind = "short"; row.note = short.note; }
+          else row.kind = "differs";
+        } else if (d) {
+          row.id = d.id; row.kind = d.status === "rejected" ? "rejected" : "review";
+          if (d.status === "rejected") row.note = ([...d.log].reverse().find(e => e.action === "rejected") || { detail: "" }).detail;
+          else { const c = d.ex.fields.currency.value || cur; if (payable(d) !== amount || c !== cur) row.note = `We read ${R.fmt(payable(d), c)}`; }
+        }
+      }
+      for (const b of owed) if (!used.has(b.id)) lines.push({ ref: b.number, desc: "", theirs: 0, ours: b.cents, kind: on && b.date > on ? "later" : "extra", id: b.id, note: "" });
+      const gap = k => k === "sum" ? theirs - lines.reduce((a, r) => a + r.theirs, 0) : lines.filter(r => r.kind === k).reduce((a, r) => a + r.theirs - r.ours, 0);
+      return { vendor: vid, date: on, currency: cur, theirs, ours, lines, bridge: Object.keys(LABELS).map(kind => ({ kind, label: LABELS[kind], cents: gap(kind) })).filter(b => b.cents), message: vid ? message(f.invoice_number.value, on, theirs, ours, lines, cur, gap("sum")) : null };
     }
     cashNow() {
       const c = this.s.cash, going = Object.values(this.s.runs).filter(r => ["prepared", "released"].includes(r.status) || (r.status === "paid" && r.date >= c.as_of)).map(r => ({ date: r.date > c.as_of ? r.date : c.as_of, label: r.id, cents: -r.total }));

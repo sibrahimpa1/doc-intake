@@ -338,7 +338,9 @@ def corpus():
     add("Equipment in euros", "V-08", "2026/0417", "2026-11-10", po_lines("PO-5105"), po="PO-5105", route="approval", expect=["needs_approval"], show_tax=True, tax_label="VAT 0% (reverse charge)")
     add("Credit note", "V-02", "CN-7719", "2026-11-11", [dict(sku="BAG-12", desc="Return: kraft bags, crushed in transit", qty=2, unit=-4620, amount=-9240)], kind="credit_note", route="approval", expect=["credit_note"])
     # not a bill
-    add("Statement, not a bill", "V-04", "ST-2026-10", "2026-11-01", svc(("Open balance as of Oct 31", 1, 157999)), kind="statement", route="routed", expect=["not_a_bill"])
+    owed = (("SF-117990", "Invoice, Oct 22, 2026", 62500), ("SF-118204", "Invoice, Nov 4, 2026", 158000), ("SF-118052", "Invoice, Nov 6, 2026", 396000), ("SF-118290", "Invoice, Nov 12, 2026", 465200),
+            ("SF-118311", "Invoice, Nov 13, 2026", 94000), ("SCN-2207", "Credit, damaged pallet", -15000), ("SF-118377", "Invoice, Nov 18, 2026", 118300))
+    add("Statement, not a bill", "V-04", "ST-2026-11", "2026-11-18", [dict(sku=n, desc=t, qty=1, unit=c, amount=c) for n, t, c in owed], kind="statement", route="routed", expect=["not_a_bill"], received="2026-11-18T07:05")
     add("Order confirmation, not a bill", "V-02", "OC-55120", "2026-11-11", po_lines("PO-5107"), po="PO-5107", kind="order_confirmation", route="routed", expect=["not_a_bill"])
     add("Card receipt, goes to expenses", "V-10", "R-88213", "2026-11-12", svc(("Trade show booth lunch", 1, 8640)), kind="receipt", route="routed", expect=["not_a_bill"])
     # duplicates

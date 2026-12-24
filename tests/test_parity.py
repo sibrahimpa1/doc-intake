@@ -69,6 +69,7 @@ for (const [name, ...args] of ops) {
     else if (name === "plan") value = d.plan(...args);
     else if (name === "fixes") value = d.fixes(...args);
     else if (name === "match") value = d.match(...args);
+    else if (name === "statement") value = d.statement(...args);
     else if (name === "file") value = d.file(...args);
     else if (name === "payloads") value = [d.qbo(d.get(args[0])), d.xero(d.get(args[0]))];
     else d[name](...args);
@@ -102,7 +103,7 @@ class Py:
             p.sync()
         elif name == "correct_line":
             q.correct_line(*a[:3], **a[3])
-        elif name in ("plan", "file"):
+        elif name in ("plan", "file", "statement"):
             return getattr(p, name)(*a)
         elif name == "release_run":
             p.release(*a)
@@ -164,7 +165,7 @@ def walk(seed, n=140):
             lambda: ("correct_line", d, u, 0, r.choice([{"qty": "3"}, {"unit_price": "9.99"}, {"gl": "5000"}, {"gl": "1"}, {"qty": "x"}])),
             lambda: ("override", d, u, r.choice(["math", "split", "po_price", "po_qty", "tax_rate", "low_confidence", "dup_soft", "period_closed", "not_on_page"]), "ok"),
             lambda: ("approve", d, u), lambda: ("approve", d, "dana"), lambda: ("approve", d, "tom"), lambda: ("reject", d, u, "no"), lambda: ("hold", d, u, "later"), lambda: ("release", d, u),
-            lambda: ("undo", d, u), lambda: ("undo", d, "maya"), lambda: ("post", d, "system", f"R{d}"), lambda: ("fixes", d), lambda: ("payloads", d),
+            lambda: ("undo", d, u), lambda: ("undo", d, "maya"), lambda: ("post", d, "system", f"R{d}"), lambda: ("fixes", d), lambda: ("payloads", d), lambda: ("statement", "D-1013"),
             lambda: ("short", r.choice(["D-1026", "D-1027", d]), u), lambda: ("wait", r.choice(["D-1027", d]), u),
             lambda: (lambda po: ("receive", po, u, r.choice(m["pos"][po]["lines"])["sku"], r.choice([1, 2, 5, 40]), "DN"))(r.choice(list(m["pos"]))),
             lambda: ("verify", r.choice(["D-1018", d]), u), lambda: ("plan", r.choice([None, 0, 3000000]), {}),

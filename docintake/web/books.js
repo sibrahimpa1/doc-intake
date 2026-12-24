@@ -89,6 +89,7 @@ function vendorsView(arg) {
     <div class="stack"><section class="card"><div class="card-head" style="flex-wrap:nowrap"><a class="btn icon back" href="#vendors" aria-label="All vendors">${icon("arrow-left")}</a>${avatar(v.name, "sq")}<h2 style="font-size:20px">${v.name}</h2>${v.status === "blocked" ? html`<span class="end">${badge("On hold", "bad")}</span>` : ""}</div>${v.status === "blocked" ? html`<p class="well" style="margin-bottom:18px">${v.block_reason}</p>` : ""}<dl class="facts">${rows.map(([k, x]) => html`<div><dt>${k}</dt><dd>${x}</dd></div>`)}</dl></section>
     ${cases.filter(c => c.vendor === id).reverse().map(caseBox)}
     ${bills.length ? html`<section class="card flush"><div class="card-head">${chip("wallet", "Open bills")}<b class="num end">${fmt(sum(bills, b => b.cents), v.currency)}</b></div><div class="list">${bills.map(b => html`<div><span class="fill"><b>${b.number}</b><span class="sub">due ${day(b.due)}</span></span>${b.run ? html`<a class="badge warn" href="#payments/${b.run}">${b.run}</a>` : ""}<b class="num">${fmt(b.cents, b.currency)}</b></div>`)}</div></section>` : ""}
+    ${statementCard(statements().filter(x => x.r.vendor === id))}
     ${docs.length ? docTable(docs, true) : ""}</div></div>` };
 }
 Object.assign(ACTS, {

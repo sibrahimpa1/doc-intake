@@ -209,6 +209,11 @@ def service_app(svc=None):
         """Each open problem with the actions that solve it."""
         return guard(svc.ways_out, x_user, doc_id)
 
+    @app.get("/api/documents/{doc_id}/statement")
+    def statement(doc_id: str, x_user: str = Depends(identity)):
+        """A vendor's statement against our books: each line, the reasons the balances differ, and a message to the vendor."""
+        return guard(svc.statement, x_user, doc_id)
+
     @app.post("/api/approvals")
     def approvals(ids: List[str] = Body(..., embed=True, max_length=200), x_user: str = Depends(identity)):
         return guard(svc.approve_many, x_user, ids)

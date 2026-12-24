@@ -17,7 +17,7 @@ let current = null;
 function reason(x) {
   const o = desk.open(x);
   if (x.status === "exception") return o[0].title + (o.length > 1 ? ` +${o.length - 1}` : "");
-  return x.status === "needs_approval" ? `Waits for ${first(x.approver)}` : x.waiting ? "Waiting for delivery" : x.posted_ref || (x.status === "routed" ? label(x.ex.doc_type) : "");
+  return x.status === "needs_approval" ? `Waits for ${first(x.approver)}` : x.waiting ? "Waiting for delivery" : x.posted_ref || (isStatement(x) ? statementNote(x) : x.status === "routed" ? label(x.ex.doc_type) : "");
 }
 const label = s => { const t = String(s).replace(/_/g, " "); return t[0].toUpperCase() + t.slice(1); };
 function queueView() {
@@ -54,10 +54,10 @@ function pageSvg(it, doc, n) {
 }
 /* The field a word on the page was read into. */
 function fieldAt(p, i) { const it = desk.get(current), hit = FIELDS.find(([k]) => { const h = locate(desk.doc[current], it.ex.fields[k].evidence); return h && h.p === p && i >= h.i && i < h.i + h.n; }); return hit && hit[0]; }
-function markField(k) {
+function markField(k, quote) {
   $$(".livemark").forEach(x => x.remove());
-  if (!k || !current || !$(".paper svg")) return;
-  const doc = desk.doc[current], f = desk.get(current).ex.fields[k], h = f && locate(doc, f.evidence);
+  if (!(k || quote) || !current || !$(".paper svg")) return;
+  const doc = desk.doc[current], f = quote ? { evidence: quote } : desk.get(current).ex.fields[k], h = f && locate(doc, f.evidence);
   if (!h) return;
   const svg = $$(".paper svg")[h.p], b = box(doc.pages[h.p], h), r = document.createElementNS("http://www.w3.org/2000/svg", "rect"), st = $(".paper");
   for (const [a, v] of Object.entries({ x: b.x, y: b.y, width: b.w, height: b.h, rx: 2.5, class: "livemark" })) r.setAttribute(a, v);
@@ -65,7 +65,7 @@ function markField(k) {
   const y = svg.getBoundingClientRect().top - st.getBoundingClientRect().top + st.scrollTop + b.y / doc.pages[h.p].h * svg.clientHeight;
   if (st.scrollHeight > st.clientHeight && (y < st.scrollTop + 40 || y > st.scrollTop + st.clientHeight - 40)) st.scrollTo({ top: Math.max(0, y - st.clientHeight / 2) });
 }
-document.addEventListener("mouseover", e => { const f = e.target.closest("[data-field]"); if (f) markField(f.dataset.field); });
+document.addEventListener("mouseover", e => { const f = e.target.closest("[data-field]"); if (f) markField(f.dataset.field); const l = e.target.closest("[data-ref]"); if (l) markField(null, l.dataset.ref); });
 document.addEventListener("mouseout", e => { const f = e.target.closest("[data-field]"); if (f && !f.contains(e.relatedTarget)) markField(active); });
 document.addEventListener("focusin", e => { if (e.target.dataset.change === "field" && !e.target.readOnly) { active = e.target.dataset.arg; markField(active); $(".paper").classList.add("capture"); } });
 /* A click on the page fills the field that was last in focus. */
@@ -146,7 +146,7 @@ function docView(id) {
   return { title: id, main: html`<div class="doc"><div class="head"><a class="btn icon" href="#queue" aria-label="Back to the list">${icon("arrow-left")}</a><div class="grow"><h1 class="clip">${f.vendor_name.value || "No vendor"}</h1><p class="clip small">${id}${f.invoice_number.value ? ` · ${f.invoice_number.value}` : ""}</p></div><span class="pager">${step(at < 0 ? -1 : at - 1, "Previous document", "chevron-left")}${at < 0 ? "" : html`<span>${at + 1} of ${list.length}</span>`}${step(at + 1, "Next document", "chevron-right")}</span></div>
     <section class="card flush stage" aria-label="Page"><div class="card-head"><span class="clip" style="flex:1"><b>${doc.file}</b><span class="sub clip">${doc.sender} · ${day(doc.received_at)}</span></span><button class="btn icon sm ghost" data-act="zoom" data-arg="-1" aria-label="Zoom out" ${zoom <= 1 ? "disabled" : ""}>${icon("zoom-out")}</button><button class="btn icon sm ghost" data-act="zoom" data-arg="1" aria-label="Zoom in" ${zoom >= 2 ? "disabled" : ""}>${icon("zoom-in")}</button><a class="btn icon sm ghost" href="pdf/${doc.file}" target="_blank" rel="noopener" aria-label="Open the PDF">${icon("external-link")}</a></div>
       <div class="paper ${active ? "capture" : ""}" data-scroll="${"stage" + id}" style="--zoom:${zoom}">${doc.pages.map((_, n) => pageSvg(it, doc, n))}</div></section>
-    ${sheet(it, fixes)}<div class="acts" role="group" aria-label="Actions">${deskBar(it)}</div></div>` };
+    ${isStatement(it) ? statementSheet(it) : sheet(it, fixes)}<div class="acts" role="group" aria-label="Actions">${deskBar(it)}</div></div>` };
 }
 
 /* ---------- actions ---------- */

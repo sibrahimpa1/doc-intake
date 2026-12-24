@@ -14,18 +14,18 @@
    "confidence": 0.98
   },
   "invoice_number": {
-   "value": "ST-2026-10",
-   "evidence": "ST-2026-10",
+   "value": "ST-2026-11",
+   "evidence": "ST-2026-11",
    "confidence": 0.98
   },
   "invoice_date": {
-   "value": "2026-11-01",
-   "evidence": "2026-11-01",
+   "value": "2026-11-18",
+   "evidence": "2026-11-18",
    "confidence": 0.98
   },
   "due_date": {
-   "value": "2026-12-01",
-   "evidence": "2026-12-01",
+   "value": "2026-12-18",
+   "evidence": "2026-12-18",
    "confidence": 0.98
   },
   "po_number": {
@@ -40,8 +40,8 @@
    "implied": true
   },
   "subtotal": {
-   "value": 157999,
-   "evidence": "1,579.99",
+   "value": 1279000,
+   "evidence": "12,790.00",
    "confidence": 0.98
   },
   "tax": {
@@ -55,8 +55,8 @@
    "confidence": 0.99
   },
   "total": {
-   "value": 157999,
-   "evidence": "1,579.99",
+   "value": 1279000,
+   "evidence": "12,790.00",
    "confidence": 0.98
   },
   "bank_account": {
@@ -67,12 +67,66 @@
  },
  "lines": [
   {
-   "sku": "S1",
-   "description": "Open balance as of Oct 31",
+   "sku": "SF-117990",
+   "description": "Invoice, Oct 22, 2026",
    "qty": 1,
-   "unit_price": 157999,
-   "amount": 157999,
-   "evidence": "1,579.99",
+   "unit_price": 62500,
+   "amount": 62500,
+   "evidence": "625.00",
+   "confidence": 0.97
+  },
+  {
+   "sku": "SF-118204",
+   "description": "Invoice, Nov 4, 2026",
+   "qty": 1,
+   "unit_price": 158000,
+   "amount": 158000,
+   "evidence": "1,580.00",
+   "confidence": 0.97
+  },
+  {
+   "sku": "SF-118052",
+   "description": "Invoice, Nov 6, 2026",
+   "qty": 1,
+   "unit_price": 396000,
+   "amount": 396000,
+   "evidence": "3,960.00",
+   "confidence": 0.97
+  },
+  {
+   "sku": "SF-118290",
+   "description": "Invoice, Nov 12, 2026",
+   "qty": 1,
+   "unit_price": 465200,
+   "amount": 465200,
+   "evidence": "4,652.00",
+   "confidence": 0.97
+  },
+  {
+   "sku": "SF-118311",
+   "description": "Invoice, Nov 13, 2026",
+   "qty": 1,
+   "unit_price": 94000,
+   "amount": 94000,
+   "evidence": "940.00",
+   "confidence": 0.97
+  },
+  {
+   "sku": "SCN-2207",
+   "description": "Credit, damaged pallet",
+   "qty": 1,
+   "unit_price": -15000,
+   "amount": -15000,
+   "evidence": "-150.00",
+   "confidence": 0.97
+  },
+  {
+   "sku": "SF-118377",
+   "description": "Invoice, Nov 18, 2026",
+   "qty": 1,
+   "unit_price": 118300,
+   "amount": 118300,
+   "evidence": "1,183.00",
    "confidence": 0.97
   }
  ]

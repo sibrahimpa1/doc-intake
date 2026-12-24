@@ -22,6 +22,10 @@ Accounts payable from the inbox to the bank file. Docket reads invoices, checks 
 
 ![The payment plan](docs/screenshots/payments.png)
 
+**Checks vendor statements.** Every line of a statement is looked up among the open, paid and waiting bills. The gap between the vendor's balance and ours is split into its reasons, to the cent, and the message asking for missing invoices and corrections is ready to copy.
+
+![A statement against our books](docs/screenshots/statement.png)
+
 **Separates duties.** Whoever changed or uploaded a bill, or recorded its delivery, can't approve it. Whoever prepared a payment run can't release it, and whoever worked on a new bank account can't release its first payment. Approval limits apply to both. A released run becomes a NACHA file for the bank.
 
 **Is built for the keyboard.** `J` `K` to move, `1` to `9` for the suggested fixes, `A` approve, `R` reject, `H` hold, `U` undo, `X` to select several. An approval is posted after a few seconds, so undo works.
@@ -59,6 +63,7 @@ mail, Drive, upload ─▶ read ─▶ check ─┬─ clean, under the limit �
 | `docintake/checks.py` | The rules and the routing |
 | `docintake/workflow.py` | States, permissions, undo |
 | `docintake/matching.py`, `bankcase.py`, `payments.py` | Partial deliveries and fixes, bank changes, the plan and the runs |
+| `docintake/statement.py` | A vendor's statement against our books |
 | `docintake/service.py`, `api.py`, `platform/` | Storage, jobs, audit log, keys, webhooks, HTTP |
 | `docintake/extract.py`, `ledger.py`, `doctypes.py`, `smart.py` | PDF reading, ledger payloads, contracts and forms, learned coding and unusual amounts |
 | `docintake/web/` | The app; `rules.js` and `engine.js` are the browser copies of the Python rules |
@@ -77,6 +82,7 @@ mail, Drive, upload ─▶ read ─▶ check ─┬─ clean, under the limit �
 - Vendors, orders, open bills and the cash forecast are loaded from `data/`. A real deployment would sync them.
 - Sign-in is by API key. The Controller creates the keys, also ones that act as another person, so the two-person rules hold only as far as the Controller does; the audit log shows who made each key. The `X-User` header is for local use and works only with `DOCINTAKE_AUTH=dev`.
 - The NACHA file follows the record layout and control totals; no bank has tested it. Foreign vendors are listed as wires to send by hand.
+- A statement is matched by invoice number, as a list of open items. One that only carries a balance forward shows the whole gap as lines that don't add up. The message is copied, not sent.
 - SQLite, so one machine.
 - One PDF is one document; a PDF holding several invoices isn't split.
 

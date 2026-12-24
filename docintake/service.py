@@ -448,6 +448,12 @@ class Service:
         with self._work():
             return self.pay.plan(buffer, pins, discounts)
 
+    def statement(self, who, doc_id):
+        """A vendor's statement against our books: every line, and what makes the balances differ."""
+        self.roles.require(who, "document.read")
+        with self._work():
+            return self.pay.statement(doc_id)
+
     def payment_runs(self, who):
         self.roles.require(who, "payments.read")
         with self._work():
